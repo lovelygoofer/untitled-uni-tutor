@@ -1,4 +1,4 @@
-# Open University (working title)
+# Untitled Uni Tutor
 
 A local-first academic management platform for individually importing MIT OpenCourseWare courses, organizing their materials, managing coursework, and providing explainable AI-assisted grading.
 

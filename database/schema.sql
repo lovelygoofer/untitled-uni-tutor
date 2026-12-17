@@ -1,0 +1,69 @@
+-- Initial logical SQLite schema. Evolve through Alembic migrations.
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS courses (
+ id TEXT PRIMARY KEY, course_code TEXT, title TEXT NOT NULL,
+ institution TEXT NOT NULL DEFAULT 'Massachusetts Institute of Technology',
+ edition TEXT, academic_year TEXT, original_url TEXT NOT NULL,
+ description TEXT, imported_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS syllabus_items (
+ id TEXT PRIMARY KEY, course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+ parent_id TEXT REFERENCES syllabus_items(id) ON DELETE CASCADE,
+ item_type TEXT NOT NULL, title TEXT NOT NULL, description TEXT,
+ sequence_number INTEGER, source_url TEXT, original_deadline TEXT,
+ personal_scheduled_date TEXT, completion_status TEXT NOT NULL DEFAULT 'not_started',
+ source_metadata_json TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS assignments (
+ id TEXT PRIMARY KEY, course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+ syllabus_item_id TEXT REFERENCES syllabus_items(id) ON DELETE SET NULL,
+ title TEXT NOT NULL, instructions TEXT, sequence_number INTEGER,
+ original_deadline TEXT, personal_deadline TEXT, rubric_resource_id TEXT,
+ solution_resource_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS resources (
+ id TEXT PRIMARY KEY, course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+ syllabus_item_id TEXT REFERENCES syllabus_items(id) ON DELETE SET NULL,
+ assignment_id TEXT REFERENCES assignments(id) ON DELETE SET NULL,
+ title TEXT NOT NULL, resource_type TEXT NOT NULL, original_url TEXT,
+ local_relative_path TEXT, mime_type TEXT, size_bytes INTEGER, sha256 TEXT,
+ download_status TEXT NOT NULL DEFAULT 'discovered', license_name TEXT,
+ license_url TEXT, attribution_text TEXT, license_notice_source_url TEXT,
+ retrieved_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS submissions (
+ id TEXT PRIMARY KEY, assignment_id TEXT NOT NULL REFERENCES assignments(id) ON DELETE CASCADE,
+ original_filename TEXT NOT NULL, local_relative_path TEXT NOT NULL,
+ mime_type TEXT, size_bytes INTEGER, submitted_at TEXT NOT NULL,
+ status TEXT NOT NULL DEFAULT 'submitted', extracted_text_path TEXT, notes TEXT
+);
+
+CREATE TABLE IF NOT EXISTS evaluations (
+ id TEXT PRIMARY KEY, submission_id TEXT NOT NULL REFERENCES submissions(id) ON DELETE CASCADE,
+ total_score REAL, maximum_score REAL,
+ status TEXT NOT NULL, confidence REAL, provider TEXT, model TEXT,
+ prompt_version TEXT, feedback_markdown TEXT, created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS evaluation_items (
+ id TEXT PRIMARY KEY, evaluation_id TEXT NOT NULL REFERENCES evaluations(id) ON DELETE CASCADE,
+ question_key TEXT NOT NULL, score REAL, maximum_score REAL, rationale TEXT,
+ detected_errors_json TEXT, uncertainty_notes TEXT
+);
+
+CREATE TABLE IF NOT EXISTS audit_events (
+ id TEXT PRIMARY KEY, event_type TEXT NOT NULL, entity_type TEXT, entity_id TEXT,
+ event_data_json TEXT, created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_syllabus_course_sequence ON syllabus_items(course_id, sequence_number);
+CREATE INDEX IF NOT EXISTS idx_assignments_course ON assignments(course_id);
+CREATE INDEX IF NOT EXISTS idx_resources_course_type ON resources(course_id, resource_type);
+CREATE INDEX IF NOT EXISTS idx_submissions_assignment ON submissions(assignment_id, submitted_at);
+CREATE INDEX IF NOT EXISTS idx_evaluations_submission ON evaluations(submission_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_events(created_at);

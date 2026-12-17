@@ -3,7 +3,7 @@
 **Version:** 0.2.0 — initial requirements baseline  
 **Deployment:** local web application  
 **Primary provider:** MIT OpenCourseWare (OCW)  
-**Project name:** working title; final name TBD
+**Project name:** Untitled Uni Tutor
 
 ## 1. Vision
 A personal, local-first academic portal that turns individually selected MIT OCW courses into structured, self-paced workspaces. It manages course materials, lectures, assignments, submissions, grading, and academic records. The student watches original lectures and completes coursework; AI primarily handles administration, optional summaries, assessment, and progress reporting. It is not primarily an AI tutoring product.
@@ -11,6 +11,7 @@ A personal, local-first academic portal that turns individually selected MIT OCW
 ## 2. Approved decisions
 | Area | Decision |
 |---|---|
+| Project name | Untitled Uni Tutor |
 | Deployment/users | Local web app; one user initially |
 | Course acquisition | Individual, user-initiated course imports |
 | Downloading | Selective; retain external links when appropriate |

@@ -27,8 +27,10 @@
 ## D-009 — Git workflow
 **Accepted.** Feature branches and PRs; owner reviews and merges; agents do not merge their own PRs.
 
+## D-010 — Project name
+**Accepted.** The project is named **Untitled Uni Tutor**. Use this name consistently in documentation and user-facing application branding. The repository slug is `untitled-uni-tutor`.
+
 ## Open decisions
-- Final app/repository branding.
 - First representative OCW test course.
 - Exact package versions.
 - Specific AI providers/models.

@@ -1,7 +1,7 @@
 # Specification: Explainable Hybrid Assignment Grading
 
 **Issue:** #8 · **Parent:** #4 · **Status:** Proposed (revision 2), awaiting owner decisions
-**Depends on:** course importer (proposed in #14), file ingestion (proposed in #15), AI integrations (#7, not yet specified) · **Consumed by:** analytics (#9, read-only)
+**Depends on:** course importer (#5), file ingestion (#6), AI integrations (#7, proposed in `ai-integrations.md`) · **Consumed by:** analytics (#9, read-only)
 
 This document turns issue #8 into an implementable design. Section 12 lists the decisions the owner needs to make. Where grading needs something from #7, the requirement is stated in section 9 so that #7 can be written to meet it.
 
@@ -93,7 +93,7 @@ Auto-linking (AI or a key-matching heuristic) is shown to the user, who can fix 
 `id`, `evaluation_id`, `action` (`accepted`/`challenged`/`dismissed`), `comment`, `item_challenges_json` (`[{assignment_item_id, argument}]`), `created_at`.
 
 ### 5.1 Records are never silently erased
-Evaluations, evaluation items and reviews are academic records. They follow the deletion and retention policy of the file-ingestion spec (#15, revision 2, §4.2):
+Evaluations, evaluation items and reviews are academic records. They follow the deletion and retention policy of the file-ingestion spec (#6, revision 2, §4.2):
 - Foreign keys from `evaluations`, `evaluation_items` and `evaluation_reviews` use **`RESTRICT`**, not `CASCADE`. This replaces the `ON DELETE CASCADE` from submissions to evaluations in `database/schema.sql`. A direct delete of a submission row that has evaluations fails instead of erasing them.
 - Deletion only happens through the explicit trash → permanent deletion flow. Permanent deletion replaces an evaluation's content (rationales, evidence quotes, feedback) with a **tombstone** that keeps the assignment, date, basis labels and score or verdict summary, plus "content deleted by user on <date>". The audit log records the deletion without content.
 - Evaluations are otherwise never updated after they are written. The only allowed change is the tombstone replacement during permanent deletion.
@@ -180,7 +180,7 @@ When an item's final answer is a closed-form expression in both the official sol
 **Safety, beyond resource limits:**
 - **No `eval`.** `sympy.sympify` and `sympy.parsing.sympy_parser.parse_expr` use Python's `eval` internally, and SymPy's documentation warns against using them on untrusted input. They are **never** called on submission or solution text. Instead, a small parser of our own turns the expression text (a restricted LaTeX/ASCII math subset) into a token tree, accepts only an allowlist of SymPy constructors (numbers, symbols, `+ − × ÷ ^`, `sqrt`, `exp`, `log`, `ln`, trigonometric and inverse trigonometric functions, `abs`), and builds the expression directly from them.
 - **Input limits before parsing:** at most 500 characters, nesting depth 30, 200 tree nodes, integer literals of at most 30 digits, exponents with absolute value at most 100.
-- **Separate process with a time limit:** the comparison runs in a worker process (the same process-separation mechanism as file parsing, #15 §8), with a 5-second wall-clock limit per comparison and an address-space limit where the operating system supports it (2 GB on Linux and macOS; Windows relies on the time limit and input limits). The process is killed on timeout.
+- **Separate process with a time limit:** the comparison runs in a worker process (the same process-separation mechanism as file parsing, #6 §8), with a 5-second wall-clock limit per comparison and an address-space limit where the operating system supports it (2 GB on Linux and macOS; Windows relies on the time limit and input limits). The process is killed on timeout.
 - **Bounded operations:** first `simplify(a − b) == 0` within the time limit; if that is inconclusive, numerical checks at 20 random points within the expressions' domain, recording the points. No `solve`, `integrate` or unbounded series expansion is ever called.
 
 **How results are used:**

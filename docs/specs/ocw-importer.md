@@ -1,7 +1,9 @@
 # Specification: OCW Course Importer
 
-**Issue:** #5 · **Parent:** #4 · **Status:** Proposed, awaiting owner approval
-**Depends on:** application framework (merged in #13) · **Feeds:** file ingestion (#6), grading (#8)
+**Issue:** #5 · **Parent:** #4 · **Status:** Proposed (revision 2), awaiting owner decisions
+**Depends on:** application framework (merged in #13), the shared file store from the file-ingestion spec (#6) · **Feeds:** file ingestion (#6), grading (#8)
+
+> **Revision 2** addresses the owner review of #14: storage now goes through the shared file store (§6.1); archive and URL hardening (§6.3, §7.1); disk use and cleanup in Package mode (§3.1, §6.4); a rights classification instead of "CC only" (§7.2); explicit transaction boundaries (§6.5); and robust ordering (§5.1).
 
 This document turns issue #5 into an implementable design. It is grounded in a feasibility check of the live OCW site, carried out on 2026-12-18 against MIT 18.01SC (Fall 2010), with spot checks on 18.01 Fall 2006 and Fall 2020. Section 10 lists the decisions the owner needs to make; everything else is a recommendation that can change in review.
 
@@ -41,7 +43,16 @@ Things the feasibility check showed that the design has to handle:
 
 Why Package is the default: it uses the download OCW publishes for offline use, it is one CDN request instead of about 2,400, it is consistent (no half-updated copy partway through), and it already contains captions and transcripts.
 
-The cost: the network transfer is the whole package (144 MB for 18.01SC) even when the user keeps only a few files. **Decision D1** (section 10) asks whether this fits D-003 ("selective downloads"). The proposal reads D-003 as *selective persistence*: only the resources the user selects are copied into the course library. The cached zip is temporary, its size is shown before download, and it is deleted after the import unless the user chooses to keep it for faster refreshes.
+The cost: the network transfer is the whole package (144 MB for 18.01SC) even when the user keeps only a few files. That is a real difference from downloading only selected files, so the user must agree to it knowingly. **Decision D1** (section 10) asks whether this fits D-003 ("selective downloads"). The proposal reads D-003 as *selective persistence*: only the resources the user selects are copied into the course library.
+
+**Consent screen before any package download.** It shows:
+- the compressed download size (from a `HEAD` request);
+- the **temporary disk use**, which equals the compressed size. The zip is read member by member and is never fully extracted (§6.3), so it does not also take up its uncompressed size (389 MB for 18.01SC). The screen also shows the free space on the drive and the remaining cache quota;
+- that the package contains the whole course, but only the files selected later are kept;
+- that the zip is deleted when the import finishes, is cancelled or fails, unless the user ticks "keep for faster refreshes";
+- the alternative: Web mode, which transfers only metadata and selected files but takes much longer (about 40 minutes of metadata requests for 18.01SC).
+
+If the package would exceed the cache quota or leave less than 1 GB free on the drive, Package mode is not offered and Web mode is suggested instead. Cleanup is defined in §6.4.
 
 ### 3.2 Pipeline
 Each stage writes its results before the next starts. A failure in a later stage never undoes an earlier one.
@@ -88,17 +99,17 @@ The sitemap index is cached in `data/cache/ocw/` for 24 hours. A refresh button 
 These are proposed SQLAlchemy models, delivered as Alembic migrations. Columns marked ✱ are additions to `database/schema.sql`.
 
 **`courses`**: one row per imported *edition*. Each edition is its own workspace, so there is no separate editions table.
-`id`, `provider`✱, `provider_course_uid`✱ (unique together with `provider`), `course_number`✱, `title`, `term`✱, `year`✱, `level`✱, `instructors_json`✱, `description` (stored as sanitized text, see section 7), `original_url`, `license_url`✱, `attribution_text`✱, `source_metadata_json`✱, `imported_at`, `updated_at`.
+`id`, `provider`✱, `provider_course_uid`✱ (unique together with `provider`), `course_number`✱, `title`, `term`✱, `year`✱, `level`✱, `instructors_json`✱, `description` (stored as sanitized text, see section 7), `original_url`, `license_url`✱, `license_raw`✱, `attribution_text`✱, `source_metadata_json`✱, `imported_at`, `updated_at`.
 
 **`import_runs`**✱: one row per import or refresh attempt.
 `id`, `course_id` (nullable until confirmation), `provider`, `source_ref`, `mode` (`package`/`web`), `kind` (`initial`/`refresh`/`retry`), `status`, `progress_json`, `source_etag`, `source_last_modified`, `report_json`, `error`, `started_at`, `finished_at`.
 `status` is one of `pending`, `acquiring`, `parsing`, `awaiting_selection`, `downloading`, `completed`, `completed_with_errors`, `failed`, `cancelled` or `interrupted`.
 
 **`syllabus_items`**: the hierarchy built from pages, using `uid`/`parent_uid`.
-Columns from `schema.sql`, plus `provider_uid`✱, `ocw_type`✱, `sequence_number` (see ordering below), `sequence_confidence`✱ (`source`/`heuristic`), `original_due_text`✱ (e.g. "Problem set 1 due"), `original_due_session`✱, `source_hash`✱, `overrides_json`✱, `needs_review`✱, `removed_upstream`✱.
+Columns from `schema.sql`, plus `provider_uid`✱, `ocw_type`✱, `sequence_number` (see ordering below), `sequence_source`✱ (`nav`/`page_links`/`natural_sort`/`user`), `original_due_text`✱ (e.g. "Problem set 1 due"), `original_due_session`✱, `source_hash`✱, `overrides_json`✱, `needs_review`✱, `removed_upstream`✱.
 `original_deadline` stays **null for OCW**, because the source has no dates. Personal dates live in `personal_scheduled_date`, as before.
 
-**Ordering:** `data.json` has no order. Use the order of the course navigation menu in the course home HTML (inside the zip, or one extra request in Web mode), then the order links appear inside each page's `content`. If that fails, fall back to natural sort of titles (so "Session 2" comes before "Session 10") and mark `sequence_confidence = heuristic`.
+**Ordering:** `data.json` has no order field. Ordering is described in §5.1.
 
 **`resources`**: one row per OCW resource, keyed by `(course_id, provider_uid)`.
 Columns from `schema.sql`, plus:
@@ -107,32 +118,128 @@ Columns from `schema.sql`, plus:
 - `category_source`✱ (`source`/`heuristic`/`user`), `learning_resource_types_json`✱
 - `source_file_url`✱, `external_urls_json`✱ (YouTube and archive.org), `expected_size_bytes`✱, `expected_mime_type`✱
 - `source_hash`✱, `overrides_json`✱, `needs_review`✱, `removed_upstream`✱, `last_seen_run_id`✱
-- `download_status` takes these values: `discovered`, `selected`, `downloading`, `downloaded`, `link_only`, `skipped`, `unavailable`, `failed`, `blocked_by_license`
+- `download_status` takes these values: `discovered`, `selected`, `downloading`, `downloaded`, `link_only`, `skipped`, `unavailable`, `failed`
+- `rights_class`✱ (`open_license`/`provider_permitted`/`restricted`/`unknown`), `rights_source`✱ (`resource`/`course_fallback`), `license_raw`✱, `attribution_raw`✱, `file_id`✱ (shared file store)
 - `download_error`✱
 
 **`assignments`**: *suggested* from resources whose category is `problem_set` or `exam`, paired with the matching `*_solution` using `parent_uid` first and filename patterns (`prb`/`sol`, `examN`/`examNsol`) second. Every pairing records `pairing_source` (`source`/`heuristic`/`user`) and starts with `needs_review = true` until the user confirms it (see the pset1/"Problem Set 2" example in section 1). Solutions are linked but **hidden** in the normal workflow (SPEC §8).
 
+### 5.1 Ordering
+Ordering uses three sources, tried in turn. Each item records which one placed it (`sequence_source`).
+
+1. **Course navigation.** Parse the course home HTML (from the zip, or one extra request in Web mode) with BeautifulSoup. Find the navigation container by structure, not by one CSS class: the first element that contains links to at least half of the course's known `/pages/` URLs. Walk its links in document order, nesting by list depth. Map each `href` to a page `uid` through the URL→`uid` table built from `data.json`. Links that match no known page are ignored and counted.
+2. **Page links.** For pages the navigation didn't place, use each parent page's `content` links in order. 18.01SC pages also have « Previous | Next » links, which are followed to form chains.
+3. **Natural sort** of titles (so "Session 2" comes before "Session 10") for anything still unplaced.
+
+**Checks and reporting:**
+- Navigation coverage is the share of known pages placed by step 1. Below 80%, or if no navigation container is found, the import report includes a warning ("Course navigation not recognized; order is partly estimated"), and the course workspace shows an "Order estimated" note on affected sections.
+- A link that would make a page its own ancestor, or a duplicate placement, is ignored and reported.
+- The user can reorder items (`sequence_source = user`). User order is kept across refreshes, like other overrides.
+- If OCW changes its HTML, ordering degrades to steps 2–3 with a visible warning; it never fails the import. Fixtures cover a missing navigation block, a renamed container class, and a different nesting shape.
+
 **User edits and refresh** (answers open question 2): fields that come from the source are owned by the source. A user edit goes into `overrides_json` as `{field: {value, edited_at, source_value_at_edit}}`, and the UI shows `override ?? source`. On refresh, the source fields update. If a field the user overrode has changed upstream, the record gets `needs_review = true` and the UI shows the old source value, the new source value and the user's value side by side. Edits are never discarded silently.
 
 ## 6. Downloads, storage and refresh
-- **Storage layout:** `data/storage/courses/<course_id>/resources/<resource_id>/<safe-filename>`. The filename is the source filename, reduced to `[A-Za-z0-9._-]` and at most 120 characters; the database stores the original name. Paths are built from IDs, never from source strings. Writes go to a temporary file in the same folder, are hashed with SHA-256, then renamed into place (atomic on Windows and POSIX).
-- **Reading from the zip:** members are opened **by name** and streamed to the target path described above. The zip is never extracted as a whole (this prevents "zip slip" path tricks). A member's uncompressed size is checked against the limit *before* reading it.
-- **Allowed hosts for file downloads:** `ocw.mit.edu`. `archive.org` is allowed only when the user explicitly selects a video download. YouTube is always link-only. Any other host is `link_only`.
-- **Limits (configurable):** at most 200 MB per file, 2 GB per import, 30 s connect/read timeout, 10 minutes total per file. A file over the limit is `skipped` with the reason recorded.
-- **Retries:** up to 3 attempts with backoff (2 s, 8 s, 30 s) for timeouts, connection errors, 429 and 5xx responses, respecting `Retry-After`. Other 4xx responses are not retried and become `unavailable` or `failed`.
-- **Duplicates:** a resource is identified by `(course_id, provider_uid)`. A file whose SHA-256 already exists *in the same course* is stored once and referenced again. Matching hashes across courses are allowed, because course associations stay distinct (#6 extends this with a shared `files` table).
+### 6.1 Storage goes through the shared file store
+The importer does **not** define its own storage layout. All bytes are stored through the **file store** defined by the file-ingestion spec (#6, §4–5), which owns blob creation, `stored_files` metadata, references, deduplication and cleanup:
+
+```python
+file_store.ingest(stream, declared_name=..., declared_mime=..., source_url=..., limits=...) -> StoredFile
+file_store.add_reference(file_id, owner=ResourceRef(resource_id)) / remove_reference(...)
+```
+
+`resources.file_id` points at the stored file. `resources` keeps the original filename, the source URL and the declared MIME type. There is one canonical storage design, so there is nothing to migrate later.
+
+### 6.2 Downloads
+- **Allowed sources:** see the URL policy in §7.1. YouTube is always link-only. archive.org videos are downloaded only when the user explicitly selects them.
+- **Limits (configurable):** at most 200 MB per file, 2 GB per import, 30 s connect/read timeout, 10 minutes total per file. A file over the limit is `skipped` with the reason recorded. Size is enforced while streaming, not only from `Content-Length`.
+- **Retries:** up to 3 attempts with backoff (2 s, 8 s, 30 s) for timeouts, connection errors, 429 and 5xx responses, respecting `Retry-After` (capped at 5 minutes). Other 4xx responses are not retried and become `unavailable` or `failed`.
+- **Duplicates:** a resource is identified by `(course_id, provider_uid)`. Identical bytes are stored once by the file store; each course keeps its own reference.
+
+### 6.3 Reading the course package safely
+The zip is untrusted. Before reading any member, the importer inspects the central directory and **rejects the whole archive** if any of these fail:
+
+| Check | Limit (configurable) | Why |
+|---|---|---|
+| Archive opens as a valid zip; central directory consistent | — | Malformed or truncated archives |
+| Entry count | ≤ 50,000 (18.01SC has 9,764) | Resource exhaustion |
+| Total declared uncompressed size | ≤ 4 GB (18.01SC: 389 MB) | Decompression bombs |
+| Compression ratio per entry | ≤ 200:1 for entries over 1 MB | Decompression bombs |
+| Duplicate member names (after normalizing case and separators) | none | Ambiguous content |
+| Encrypted entries | none | Cannot be inspected; OCW packages are not encrypted |
+| Member names | no absolute paths, drive letters, `..` segments, NUL or control characters | Path tricks |
+
+Members are then opened **by name** and streamed into the file store, with the declared size checked first and the actual bytes counted while reading (a member that inflates beyond its declared size is aborted). The zip is never extracted as a whole, and member names are never used as filesystem paths.
+
+### 6.4 Cache and cleanup
+- Package zips live in `data/cache/ocw/packages/`, named `<run_id>.zip.part` while downloading and `<run_id>.zip` when complete.
+- **Cache quota:** 5 GB by default (`APP_IMPORT_CACHE_QUOTA_BYTES`). Kept packages are evicted oldest first when a new download would exceed the quota; the user is told before anything is evicted.
+- **Cleanup rules:**
+
+| Situation | What happens |
+|---|---|
+| Import finishes | The zip is deleted, unless the user chose to keep it |
+| Cancelled | The `.part` file or zip is deleted immediately |
+| Failed | The zip is deleted; the error stays in the report |
+| Backend crash or restart | On startup, runs left active become `interrupted` (§6.6). A startup sweep deletes `.part` files and zips that no active or interrupted run refers to |
+| Interrupted run not resumed | Its zip is kept for 24 hours for "Resume", then deleted by the sweep |
+| Kept package becomes outdated (refresh sees a new `ETag`) | Replaced by the new package |
+
+- The Settings page shows cache size and offers "Clear import cache".
+
+### 6.5 Transaction boundaries
+Each import or refresh has two phases with different, explicit guarantees:
+
+**Phase A: metadata (stages 3–5).** Parsing produces an in-memory `ParsedCourse`; nothing is written while parsing. Applying it is **one database transaction**: upsert the course, syllabus items, resources and assignment suggestions, record which records were added, changed or missing upstream, and set the run to `awaiting_selection`. It either commits completely or not at all. On failure, existing rows are exactly as they were before the run, and the run records `failed` with the reason. Cancelling during Phase A takes effect before the transaction starts or after it commits; the transaction itself is never cut in half.
+
+**Phase B: downloads (stage 7).** Each selected resource is its own small unit of work:
+1. The new bytes are streamed into the file store as a new `stored_files` row (the old file is untouched).
+2. In one short transaction, `resources.file_id`, `download_status`, `sha256` and `retrieved_at` are switched to the new file.
+3. Only then is the reference to the old file removed (the file store deletes the old bytes when nothing else refers to them).
+
+A failed or cancelled download therefore leaves the resource **exactly as it was** (still pointing at the previous good file, or still `selected`/`failed` with the reason). It never shows a half-written or mismatched file. Cancellation stops between files and deletes the temporary data of the file in progress.
+
+**What the run report says:** whether Phase A was applied; and per resource, whether it was downloaded, unchanged, skipped or failed, and why. A refresh run that applied Phase A but whose downloads partly failed ends `completed_with_errors`, and the course workspace shows "Updated metadata; N files could not be updated".
+
+### 6.6 Refresh and restarts
 - **Refresh** (a new `import_run` with `kind = refresh`): send conditional requests (`If-None-Match`/`If-Modified-Since`) for the zip and course `data.json`. If nothing changed, stop with "No changes". Otherwise re-parse and compare `source_hash` per record. Records can be **added**, **changed** (downloaded files are not re-fetched automatically; the item is flagged "Source changed: update file?"), **missing upstream** (marked `removed_upstream`, never deleted), or **unchanged**. Running a refresh twice in a row produces no new records.
-- **Partial failure:** each resource's status is committed on its own. The run ends `completed_with_errors` with a list of the failures. A failed run never changes `courses` or `syllabus_items` rows that existed before it, because stage 5 writes are done in one transaction per run.
-- **Restarts:** jobs run in a small in-process worker (section 8). On backend startup, any run still in `acquiring`, `parsing` or `downloading` is marked `interrupted`. Its "Resume" action continues with the items not yet done.
+- **Restarts:** jobs run in a small in-process worker (section 8). On backend startup, any run still in `acquiring`, `parsing` or `downloading` is marked `interrupted`. Its "Resume" action restarts Phase A from the start (it is cheap with a kept package and safe because it is one transaction) or continues Phase B with the files not yet done.
 
 ## 7. Compliance, safety and politeness
 - **robots.txt:** fetch it at the start of every run (cached for 24 hours) and obey it for our user agent. If it disallows the paths we need, stop the run with that reason.
 - **Rate limit for Web mode:** at most 1 request per second to `ocw.mit.edu`, one at a time, configurable *only towards slower*. A full Web-mode metadata pass of 18.01SC therefore takes about 40 minutes, and the UI says so before starting. That is exactly why Package mode is preferred.
 - **User agent:** `UntitledUniTutor/<version> (personal local course import)`. No personal contact details (per project privacy rules).
 - **No bypassing.** The importer never sends credentials and never tries to get around `hide_download`. A 401 or 403 makes the resource `unavailable`.
-- **Licenses:** store `license_url` and a readable name per resource. Generate the attribution in the form OCW asks for: *"<Instructors>. <Course number> <Title>. <Term> <Year>. Massachusetts Institute of Technology: MIT OpenCourseWare, https://ocw.mit.edu. License: Creative Commons BY-NC-SA."* Show the attribution wherever a resource is shown. If a resource has no license or a non-CC license, it is `blocked_by_license` for download, keeps its link, and the reason is shown.
 - **Untrusted content:** HTML from `data.json` (descriptions, page content) is never rendered raw. The backend converts it to sanitized Markdown or text, keeping links only to allow-listed hosts. Retrieved text is never passed to an AI as instructions (#7 will define how it is delimited).
 - **Nothing in Git:** course content stays in `data/` (git-ignored). Test fixtures are synthetic (section 9).
+
+### 7.1 URL and redirect policy
+Every outgoing request goes through one function that applies this policy. It covers URLs the user typed, URLs from sitemaps, and **URLs taken from `data.json`** (`file`, `archive_url`, caption and transcript files), which are untrusted input.
+
+- **Schemes:** `https` only. `http` URLs from metadata (archive.org links often use `http://`) are upgraded to `https` before the request; if the host does not serve HTTPS, the resource becomes `link_only`.
+- **Hosts:** an exact allowlist plus allowed subdomains:
+  - `ocw.mit.edu` (metadata, packages and files);
+  - `archive.org` and its subdomains (`*.archive.org`), for user-selected videos only. archive.org redirects downloads to storage servers on its own subdomains (checked: `www.archive.org` → `archive.org` → `dn710301.ca.archive.org`).
+  - Anything else, including YouTube, is `link_only` and never requested.
+- **Redirects:** followed manually, at most 5 hops. **Every hop** is checked against the same scheme and host rules. A redirect to a host outside the allowlist stops the request and the resource becomes `link_only` with the reason "redirected outside allowed hosts".
+- **Network addresses:** before connecting, the resolved IP addresses must all be public. Loopback, private (RFC 1918), link-local, unique-local IPv6, multicast and unspecified addresses are refused, and the check is repeated for each hop. The connection is made to the address that was checked, so a DNS answer cannot change between check and use. This is implemented with a custom `httpx` transport. When the user's system routes traffic through an HTTP proxy, the proxy resolves names, so the host allowlist remains the main protection.
+- **Credentials:** URLs with user info (`user:pass@`) are refused. No cookies or auth headers are ever sent.
+
+### 7.2 Rights and licenses
+Each resource gets a **rights classification**, worked out from its own `license` field (falling back to the course's `license`/`content_licenses` only when the resource has none, and recording that it did):
+
+| Class | Examples | Default download behavior |
+|---|---|---|
+| `open_license` | Creative Commons licenses (`creativecommons.org/licenses/...`), CC0 and public domain marks (`creativecommons.org/publicdomain/...`) | Downloadable |
+| `provider_permitted` | A non-CC statement that explicitly allows copies for personal use (none seen in OCW so far) | Downloadable, with the statement shown |
+| `restricted` | "All rights reserved", or third-party material OCW marks as excluded from its license | `link_only` |
+| `unknown` | No license, or a value the classifier doesn't recognize | `link_only` |
+
+- The classifier uses an explicit, tested list of known license URLs and patterns. Anything not on the list is `unknown`, never guessed.
+- `restricted` and `unknown` are conservative: the resource keeps its link and shows the reason. Whether the user may override this for a personal study copy is **decision D5**.
+- **Verbatim source data:** the raw `license` value and any license or attribution text from the source are stored exactly as received (`license_raw`, `attribution_raw`), separately from the readable name and the generated attribution.
+- **Attribution:** generated in the form OCW asks for: *"<Instructors>. <Course number> <Title>. <Term> <Year>. Massachusetts Institute of Technology: MIT OpenCourseWare, https://ocw.mit.edu. License: Creative Commons BY-NC-SA."* The license part comes from the resource's own license. It is shown wherever a resource is shown, next to the verbatim source statement when there is one.
+- The app stores copies only for the user's own local study. It never republishes or shares them (local-first; see #12 for any future cloud profile).
 
 ## 8. API and UI
 **Background jobs:** a single in-process worker thread with a queue, with job state persisted in `import_runs`. There is no Celery or Redis (keeping the modular monolith simple). The frontend polls the run endpoint every 1–2 seconds while a run is active. This is **decision D3**.
@@ -160,22 +267,25 @@ Columns from `schema.sql`, plus:
 
 ## 9. Testing
 - **Fixtures:** a *synthetic* course built by test helpers. It has the real field names and structure (`data.json` for the course, pages and resources, a sitemap, nav HTML and a small zip) but invented titles and tiny placeholder files. No copyrighted OCW files are committed. One fixture recreates each finding from section 1 (mislabelled parent, ambiguous course numbers, `hide_download`, missing license, session-based due dates, an `http://` archive link).
-- **Unit tests:** number normalization and candidate filtering; classification and assignment pairing; ordering; filename sanitizing; zip-member safety (`../` names, oversize entries); building the attribution text.
-- **Integration tests** against a local stub HTTP server (`httpx.MockTransport`): Package mode and Web mode end to end; conditional refresh (304 response); retries and `Retry-After`; robots.txt disallow; interrupted-run resume; partial failure leaving existing data unchanged; refreshing twice creating nothing new.
+- **Unit tests:** number normalization and candidate filtering; classification and assignment pairing; ordering; package checks (every row of the §6.3 table: too many entries, total size, ratio bomb, duplicate names, encrypted entry, malformed archive, unsafe names, a member that inflates beyond its declared size); URL policy (disallowed host, `http` upgrade, redirect to a disallowed host, redirect to a private address, user info in URL, more than 5 hops); rights classification for each class; ordering with missing or changed navigation; building the attribution text.
+- **Integration tests** against a local stub HTTP server (`httpx.MockTransport`): Package mode and Web mode end to end; conditional refresh (304 response); retries and `Retry-After`; robots.txt disallow; interrupted-run resume; a Phase A failure leaving existing rows unchanged; a Phase B download failure during refresh leaving the previous file in place; cancellation during each phase; cache cleanup after cancel, failure and a simulated crash (startup sweep); quota exceeded falls back to Web mode; refreshing twice creating nothing new.
 - **Live smoke test** (optional, marked, never in CI by default): resolve 18.01SC and check the edition metadata only.
 
 ## 10. Decisions for the owner
-| # | Decision | Recommendation |
-|---|---|---|
-| D1 | Is downloading the official course zip, then keeping only the selected files, consistent with D-003 "selective downloads"? | **Yes.** Package mode by default, Web mode as fallback. Show the size first. Delete the zip after import unless the user keeps it. |
-| D2 | The first supported slice of OCW patterns (open question 1) | Courses on the current OCW platform that publish `data.json` (all three courses checked do; confirm on a few non-math courses before implementation). Document types: PDF plus caption/transcript files. Videos are link-only by default, with archive.org download optional. Resource hosts: `ocw.mit.edu` and `archive.org`. |
-| D3 | How background jobs run | A single in-process worker with state persisted in SQLite. No external queue. |
-| D4 | Whether a refresh keeps user edits (open question 2) | Yes, through `overrides_json`, flagging conflicts for review (section 5). |
-| D5 | Which license fields to store (open question 3) | Per resource: `license_url`, `license_name` and generated `attribution_text`; per course: the license URL list and the attribution template. Downloads are allowed only for CC-licensed resources. |
-| D6 | Size limits and retry policy (open question 4) | As in section 6, all configurable through `APP_*` settings. |
-| D7 | Library choices | `httpx` (HTTP client), stdlib `zipfile` and `xml.etree` (zip and sitemaps), `beautifulsoup4` with the built-in parser (nav ordering, page links), `nh3` (HTML sanitizing). All are pure Python or ship Windows wheels. |
+Nothing here is decided until the owner confirms it. After that, the decisions go into `docs/DECISIONS.md`.
 
-After approval, record D1–D7 in `docs/DECISIONS.md` and implement in this order: models and migrations → provider interface and synthetic fixtures → Package mode → inventory API and review UI → downloads → Web mode → refresh.
+| # | Decision | Recommendation | Owner decision |
+|---|---|---|---|
+| D1 | Is downloading the official course zip, then keeping only the selected files, consistent with D-003 "selective downloads"? | **Yes**, with the consent screen, quota and cleanup in §3.1 and §6.4. Package mode by default, Web mode as fallback. | Pending |
+| D2 | The first supported slice of OCW patterns (open question 1) | Courses on the current OCW platform that publish `data.json` (all three courses checked do; confirm on a few non-math courses before implementation). Document types: PDF plus caption/transcript files. Videos link-only by default; archive.org download optional. | Pending |
+| D3 | How background jobs run | A single in-process worker with state persisted in SQLite. No external queue. | Pending |
+| D4 | Whether a refresh keeps user edits (open question 2) | Yes, through `overrides_json`, flagging conflicts for review (section 5). | Pending |
+| D5 | Rights handling (open question 3) | The rights classes in §7.2, with verbatim source data kept. `restricted` and `unknown` are link-only, **with no user override** in the first version. Revisit if real courses need it. | Pending |
+| D6 | Size limits and retry policy (open question 4) | As in §6.2–6.4, all configurable through `APP_*` settings. | Pending |
+| D7 | Library choices | `httpx` (with a custom transport for the address checks), stdlib `zipfile` and `xml.etree`, `beautifulsoup4` with the built-in parser, `nh3` for HTML sanitizing. All pure Python or with Windows wheels. | Pending |
+| D8 | Storage | The importer uses the shared file store from the file-ingestion spec; no importer-specific layout. | Pending |
+
+After approval, record D1–D8 in `docs/DECISIONS.md` and implement in this order: file store (from #6) → models and migrations → URL policy and package checks → provider interface and synthetic fixtures → Package mode → inventory API and review UI → downloads → Web mode → refresh.
 
 ## 11. Known limitations
 - Source metadata can be wrong, and correcting it relies on user review.

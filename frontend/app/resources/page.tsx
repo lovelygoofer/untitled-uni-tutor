@@ -13,6 +13,8 @@ export default function ResourcesPage() {
         description="Lecture notes, readings, videos and other course materials."
       />
       <EmptyState
+        framed
+        icon="resources"
         title="No resources"
         description="Resources are listed here after a course is imported and its materials are selected."
       />

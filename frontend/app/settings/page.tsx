@@ -14,11 +14,13 @@ export default function SettingsPage() {
         title="Settings"
         description="Application configuration. Settings become editable here as features are added."
       />
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Panel title="Connection" headingId="connection-heading">
-          <dl className="space-y-1 text-sm">
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        <Panel title="Connection" icon="link" headingId="connection-heading">
+          <dl className="space-y-1.5 text-sm">
             <dt className="text-stone-500">Backend URL</dt>
-            <dd className="font-mono break-all text-stone-800">{API_BASE_URL}</dd>
+            <dd className="rounded-lg bg-stone-50 px-3 py-2 font-mono text-[13px] break-all text-stone-800 ring-1 ring-stone-200/70 ring-inset">
+              {API_BASE_URL}
+            </dd>
           </dl>
           <p className="mt-3 text-xs text-stone-500">
             Set by NEXT_PUBLIC_API_BASE_URL in frontend/.env.local. Restart the frontend after

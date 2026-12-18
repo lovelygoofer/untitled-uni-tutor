@@ -18,6 +18,6 @@
   }
 
   body {
-    @apply bg-stone-50 font-sans text-stone-900 antialiased;
+    @apply bg-stone-100/60 font-sans text-stone-900 antialiased;
   }
 }

@@ -22,11 +22,11 @@ A1: ?   <- want more detail before deciding
 | D | [OCW course importer](ocw-importer.md) | #5 | merged (revision 2) |
 | F | [File ingestion, parsing and OCR](file-ingestion.md) | #6 | merged (revision 2) |
 | G | [Explainable hybrid grading](grading.md) | #8 | merged (revision 2) |
-| A | [Provider-independent AI integrations](ai-integrations.md) | #7 | proposed (separate PR) |
-| N | [Advanced academic analytics](analytics.md) | #9 | proposed (separate PR) |
-| X | [Isolated code execution](code-execution.md) | #10 | proposed (separate PR) |
-| U | [Optional authentication and multi-user](auth-multi-user.md) | #11 | proposed (separate PR) |
-| C | [Optional cloud deployment](cloud-deployment.md) | #12 | proposed (separate PR) |
+| A | [Provider-independent AI integrations](ai-integrations.md) | #7 | proposed in PR #21 |
+| N | [Advanced academic analytics](analytics.md) | #9 | proposed in PR #22 |
+| X | [Isolated code execution](code-execution.md) | #10 | proposed in PR #23 |
+| U | [Optional authentication and multi-user](auth-multi-user.md) | #11 | proposed in PR #24 |
+| C | [Optional cloud deployment](cloud-deployment.md) | #12 | proposed in PR #25 |
 
 Links to the proposed specs work once their PRs are merged; until then, read them in their PRs.
 

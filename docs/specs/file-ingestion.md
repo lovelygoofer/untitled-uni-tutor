@@ -27,17 +27,17 @@ Answers open question 1.
 
 | Tier | Formats | Extraction |
 |---|---|---|
-| **1: first usable release** | PDF with a text layer · TXT · Markdown · source code (`.py .js .ts .java .c .cpp .h .m .r .jl .sql .sh`) · captions (`.vtt`, `.srt`) | Native extraction |
-| **2** | DOCX · images (PNG, JPEG, WebP) · scanned PDFs (pages with no text layer) | DOCX natively; images and scanned pages go through the OCR adapter (section 6) |
+| **1: first usable release** | PDF with a text layer · DOCX · HTML course pages from the importer · TXT · Markdown · source code (`.py .js .ts .java .c .cpp .h .m .r .jl .sql .sh`) · captions (`.vtt`, `.srt`) | Native extraction |
+| **2** | Images (PNG, JPEG, WebP) · scanned PDFs (pages with no text layer) | Through the OCR adapter (section 6) |
 | **3: later** | Jupyter `.ipynb` · PPTX · HEIC · LaTeX source `.tex` · handwriting through vision models as a first-class path | Separate decisions |
 
-Some files are **refused** at intake: executables and scripts meant to run on Windows (`.exe .dll .bat .cmd .ps1 .msi .vbs .lnk`), macro-enabled Office files (`.docm .xlsm .pptm`), archives as submissions (`.zip .7z .rar`), HTML. They are refused with a clear reason. Course archives are handled only by the importer's own zip reader.
+Some files are **refused** at intake: executables and scripts meant to run on Windows (`.exe .dll .bat .cmd .ps1 .msi .vbs .lnk`), macro-enabled Office files (`.docm .xlsm .pptm`), archives as submissions (`.zip .7z .rar`), and HTML **as an upload or submission**. They are refused with a clear reason. HTML is accepted only from the importer (course pages and the `content` field of OCW `data.json`), where it arrives with its source URL and is never rendered as-is (decision F10). Course archives are handled only by the importer's own zip reader.
 
 ## 4. Data model
 These are proposed models, delivered as Alembic migrations.
 
 **`stored_files`**: each original file, stored once.
-`id`, `sha256` (unique), `size_bytes`, `detected_mime`, `detected_kind` (`pdf`/`docx`/`text`/`code`/`captions`/`image`/`unknown`), `storage_relpath`, `created_at`.
+`id`, `sha256` (unique), `size_bytes`, `detected_mime`, `detected_kind` (`pdf`/`docx`/`html`/`text`/`code`/`captions`/`image`/`unknown`), `storage_relpath`, `created_at`.
 The file itself lives in a content-addressed store: `data/storage/blobs/<sha256[0:2]>/<sha256[2:4]>/<sha256>`. It is written as a temporary file, hashed, then renamed into place, and the application never opens it for writing again.
 
 **References to files:** `resources.file_id` (course materials, #5), `submission_files.file_id` (#8) and `user_uploads.file_id` (other user material). Each reference keeps its own `original_filename`, `declared_mime` and context. **The same bytes are stored once while every course or submission association stays separate** (#6 architecture note).
@@ -53,10 +53,23 @@ The file itself lives in a content-addressed store: `data/storage/blobs/<sha256[
 - `needs_ocr`: no text layer was found and no OCR engine is configured;
 - `empty`: the parser ran and found no text;
 - `unsupported`: the format is recognized but there is no parser for it yet;
-- `failed`: an error, recorded in the warnings;
+- `failed`: an error, recorded in the warnings (for example `encrypted` or `malformed`, below);
 - `rejected`: the file failed validation.
 
 `empty` and `partial` are **never** reported as success (functional requirement 9).
+
+Each problem has its own warning code, so the UI and tests can tell cases apart even when they share a status:
+
+| Case | Status | Warning code |
+|---|---|---|
+| No text found | `empty` | — |
+| Password-protected or encrypted (PDF, DOCX) | `failed` | `encrypted` (never decrypted, no password prompt in v1) |
+| Corrupt or unparseable file | `failed` | `malformed` |
+| Truncated file (unexpected end of data) | `partial` if some pages or sections were read, otherwise `failed` | `truncated` |
+| Some pages or sections unreadable | `partial` | `unreadable_section` with the location |
+| Output over the extraction limit | `partial` | `output_truncated` |
+| Over a size, page or complexity limit before parsing | `rejected` | `limit_exceeded` with the limit name |
+| Format known but no parser yet | `unsupported` | — |
 
 **`extraction_blocks`**: the normalized content (open question 3).
 `id`, `extraction_id`, `sequence`, `block_type`, `text`, `location_json`, `confidence` (nullable), `attrs_json`.
@@ -192,6 +205,7 @@ class Parser(Protocol):
 | Text, Markdown | stdlib | Markdown headings become `heading` blocks. Markdown is never rendered to HTML here. |
 | Code | stdlib | One `code` block with line locations; language from the extension. Never executed. |
 | Captions | stdlib (a small parser) | One `cue` block per caption, with timestamps; formatting tags removed. |
+| HTML (importer only) | `beautifulsoup4` with the built-in `html.parser` (the importer's choice, D7) | Conservative main-content extraction: `script`, `style`, `nav`, `header`, `footer`, forms and embedded objects are dropped; headings, paragraphs, list items and tables become blocks; links are kept in `attrs_json` (`{href}`) and never followed. The source URL is on the reference row. The HTML is never rendered or executed; where the UI shows formatted course text, it uses the importer's `nh3`-sanitized copy (#5). |
 | Images | Pillow | Dimensions are read from the header (`Image.open` does not decode pixels) and checked *before* decoding. EXIF orientation fixed, then sent to the OCR engine. |
 
 **Limits enforced before expensive work:**
@@ -203,6 +217,8 @@ class Parser(Protocol):
 | DOCX | Parsing any XML | Entry count ≤ 1,000; total declared uncompressed size ≤ 100 MB; compression ratio ≤ 100:1 per entry; no encrypted entries; no duplicate names. Actual bytes are counted while inflating |
 | Images | Decoding pixels | Width × height ≤ 40 megapixels from the header; Pillow's `DecompressionBombError` is turned into a refusal, never just a warning |
 | Text, code, captions | Building blocks | Size limit above; lines over 100,000 characters are truncated with a warning |
+| HTML | Building blocks | Size ≤ 10 MB; at most 200,000 elements, counted while parsing; deeper than 512 levels is `rejected` |
+| Any extraction | Storing blocks | Total extracted text ≤ 5 million characters; beyond that the extraction stops, keeps what it has and is `partial` with `output_truncated` |
 
 **PyMuPDF vs pypdfium2 (decision F2):** `docs/ARCHITECTURE.md` currently lists PyMuPDF. PyMuPDF is licensed **AGPL-3.0** (or commercially), and that obligation applies if the project is ever distributed. `pypdfium2` gives the text, positions and page rendering we need under BSD/Apache. The repository has no LICENSE file yet, so the owner should choose deliberately. The owner chose pypdfium2 (F2), on condition that the bundled binaries are audited too, not just the Python wrapper.
 
@@ -251,7 +267,7 @@ Answered by the owner on PR #26 and recorded as D-014 in `docs/DECISIONS.md`.
 
 | # | Decision | Recommendation | Owner decision |
 |---|---|---|---|
-| F1 | Formats in the first release (open question 1) | Tier 1 in section 3 (PDF text, TXT, Markdown, code, captions). DOCX and OCR in tier 2. | **Accepted.** |
+| F1 | Formats in the first release (open question 1) | Tier 1 in section 3 (PDF text, TXT, Markdown, code, captions). DOCX and OCR in tier 2. | **Accepted, then amended by F10.** |
 | F2 | PDF library | `pypdfium2` instead of the AGPL-licensed PyMuPDF. Update `docs/ARCHITECTURE.md`. | **Accepted, with a condition:** also audit the licensing of the pypdfium2 package and its bundled PDFium binaries, not just the Python wrapper (first audit in §7). |
 | F3 | Default local OCR engine (open question 2) | None enabled by default. RapidOCR as the optional local engine. Vision through #7 with per-file consent. | **Accepted.** |
 | F4 | How tables, equations, handwriting and code are represented (open question 3) | The block schema in section 4. Math as LaTeX only from vision or manual input, always labelled with its source. | **Accepted.** |
@@ -260,14 +276,17 @@ Answered by the owner on PR #26 and recorded as D-014 in `docs/DECISIONS.md`.
 | F7 | Running parsers | Process separation with time, page, pixel and size limits and the containment measures in §8. Explicitly not a sandbox. | **Accepted.** |
 | F8 | Deletion and retention | Trash, then explicit permanent deletion; reference-aware blob cleanup; academic records tombstoned rather than cascaded away (§4.2). | **Accepted.** Originals stay immutable and extraction provenance is preserved. |
 | F9 | Active extraction | The rule in §4.3. A worse reprocessing result never replaces a successful one. | **Accepted.** |
+| F10 | Tier-1 formats for Phase 0 (prompted by issue #30) | Tier 1 = the union of F1 and issue #30: PDF, DOCX, HTML course pages from the importer, TXT/Markdown, captions and code. HTML uploads and submissions stay refused. | **Accepted** (owner, 2026-12-18). |
 
-`ARCHITECTURE.md` now lists pypdfium2 (F2). Implementation order (first in the overall order, per D-021): `FileStore`, `stored_files`, `file_references` and intake → PDF/text/code/caption parsers and blocks → extraction jobs and API → file view in the UI → FTS search → DOCX → OCR adapter.
+`ARCHITECTURE.md` now lists pypdfium2 (F2). Implementation order (first in the overall order, per D-021): `FileStore`, `stored_files`, `file_references` and intake (issue #29) → tier-1 parsers and blocks: PDF, DOCX, HTML, text, code, captions (issue #30) → extraction jobs and API → file view in the UI → FTS search → OCR adapter.
 
 ## 12. Testing
 Fixtures are generated in the tests; no copyrighted course files are committed:
 - PDFs made with a small generator: text only, a text layer on some pages but not others, a page with no text layer, a math-heavy page, a 0-page PDF, a truncated or corrupted PDF, a PDF with embedded JavaScript (it must be ignored).
 - DOCX files built with `python-docx`: headings and tables, an empty document, a zip bomb (refused), a `.docm` (refused).
 - Captions: valid VTT and SRT files, malformed timestamps, empty files.
+- HTML (importer only): a synthetic OCW-like page with navigation and scripts (only main content kept), a page with nested tables, an over-deep or over-large document (`rejected`), links kept as attributes and never fetched; an HTML file offered as an upload is refused.
+- Distinct outcomes: an encrypted PDF and DOCX (`encrypted`), a truncated PDF (`truncated`), a document over the output cap (`output_truncated`).
 - Text: UTF-8, UTF-16 with BOM, binary content disguised as `.txt` (refused), an extension that doesn't match the content (refused).
 - Images: a small rendered text image (only when OCR is installed; otherwise the test checks for `needs_ocr`), an oversized image (refused), EXIF rotation.
 - Behaviour: originals are unchanged after parsing (hash checked); reprocessing keeps history; manual corrections; uploads with path-traversal filenames; external processing refused without consent; FTS search returning block locations.

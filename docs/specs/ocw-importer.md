@@ -38,10 +38,12 @@ Things the feasibility check showed that the design has to handle:
 ### 3.1 Two ways to get the data
 | Mode | When | How |
 |---|---|---|
-| **Package** (default) | `hide_download` is not `true` and the zip is reachable | One request downloads the official course zip into a cache. All metadata and selected files are then read **from the cached zip, with no further network requests**. |
-| **Web** (fallback) | Downloads are disabled, the zip fails, or the user chooses this mode | Read the course `sitemap.xml`, then fetch each page's and resource's `data.json` slowly (section 7). Selected files are downloaded one by one from their `file` URL. |
+| **Package** (the default once built; see build order below) | `hide_download` is not `true` and the zip is reachable | One request downloads the official course zip into a cache. All metadata and selected files are then read **from the cached zip, with no further network requests**. |
+| **Web** (built first; the default until Package mode ships, then the fallback) | Downloads are disabled, the zip fails, the user chooses this mode, or Package mode is not built yet | Read the course `sitemap.xml`, then fetch each page's and resource's `data.json` slowly (section 7). Selected files are downloaded one by one from their `file` URL. |
 
-Why Package is the default: it uses the download OCW publishes for offline use, it is one CDN request instead of about 2,400, it is consistent (no half-updated copy partway through), and it already contains captions and transcripts.
+**Build order (decision D9):** Web mode is built first and is the only mode, and therefore the default, until Package mode's consent screen, disk-space and quota checks and archive checks (§6.3) are implemented and tested. Only then does Package mode become the default, with Web mode as the fallback. Package downloads stay disabled in the meantime. Web mode is slow for the first import (about 40 minutes of metadata requests for 18.01SC at the polite request rate), so the UI shows progress and allows cancelling and resuming (§6.6).
+
+Why Package becomes the default: it uses the download OCW publishes for offline use, it is one CDN request instead of about 2,400, it is consistent (no half-updated copy partway through), and it already contains captions and transcripts.
 
 The cost: the network transfer is the whole package (144 MB for 18.01SC) even when the user keeps only a few files. That is a real difference from downloading only selected files, so the user must agree to it knowingly. **Decision D1** (section 10) asks whether this fits D-003 ("selective downloads"). The proposal reads D-003 as *selective persistence*: only the resources the user selects are copied into the course library.
 
@@ -284,8 +286,9 @@ Answered by the owner on PR #26 and recorded as D-013 in `docs/DECISIONS.md`.
 | D6 | Size limits and retry policy (open question 4) | As in §6.2–6.4, all configurable through `APP_*` settings. | **Accepted.** |
 | D7 | Library choices | `httpx` (with a custom transport for the address checks), stdlib `zipfile` and `xml.etree`, `beautifulsoup4` with the built-in parser, `nh3` for HTML sanitizing. All pure Python or with Windows wheels. | **Accepted.** |
 | D8 | Storage | The importer uses the shared file store from the file-ingestion spec; no importer-specific layout. | **Accepted.** |
+| D9 | Which mode is built first (prompted by issue #31) | Web mode first, as the default until Package mode's consent and disk checks are built and tested; then Package mode becomes the default, as D1 intended. | **Accepted** (owner, 2026-12-18). |
 
-Implementation order (after the shared file store and tier-1 extraction from #6, per D-021): file store (from #6) → models and migrations → URL policy and package checks → provider interface and synthetic fixtures → Package mode → inventory API and review UI → downloads → Web mode → refresh.
+Implementation order (after the shared file store and tier-1 extraction from #6, per D-021; tracked in issue #31): models and migrations → URL policy → provider interface and synthetic fixtures → Web mode → inventory API and review UI → selective downloads → package checks, consent screen and Package mode, which then becomes the default (D9) → refresh.
 
 ## 11. Known limitations
 - Source metadata can be wrong, and correcting it relies on user review.

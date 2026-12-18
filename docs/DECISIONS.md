@@ -53,6 +53,7 @@
 - **D6 — accepted.** Size limits, quotas and retry policy as specified, configurable through `APP_*` settings.
 - **D7 — accepted.** `httpx`, stdlib `zipfile` and `xml.etree`, `beautifulsoup4` with the built-in parser, `nh3`.
 - **D8 — accepted.** The importer stores files only through the shared file store (D-014, F6).
+- **D9 — accepted (added 2026-12-18, prompted by issue #31).** Web mode is built first and is the default until Package mode's consent screen, disk-space/quota checks and archive checks are implemented and tested; then Package mode becomes the default, with Web mode as the fallback. Package downloads stay disabled until then.
 
 ## D-014 — File ingestion, parsing and OCR (`docs/specs/file-ingestion.md`, issue #6)
 **Accepted** (owner answers on PR #26). Approved at specification level only; it does not authorize implementing optional or future parts early.
@@ -65,6 +66,7 @@
 - **F7 — accepted.** Process separation with time, page, pixel and size limits; explicitly not a sandbox.
 - **F8 — accepted.** Trash, then explicit permanent deletion; reference-aware blob cleanup; academic records tombstoned, not cascaded. Originals stay immutable and extraction provenance is preserved.
 - **F9 — accepted.** The active-extraction rule as specified; a worse reprocessing result never replaces a successful one.
+- **F10 — accepted (added 2026-12-18, prompted by issue #30; amends F1).** Tier 1 = PDF, DOCX, HTML course pages from the importer, TXT/Markdown, captions and code. HTML uploads and submissions stay refused. Encrypted, malformed, truncated, partial and over-limit documents are reported with distinct warning codes, and extracted output is capped.
 
 ## D-015 — Explainable hybrid grading (`docs/specs/grading.md`, issue #8)
 **Accepted** (owner answers on PR #26). Approved at specification level only; it does not authorize implementing optional or future parts early.
@@ -73,7 +75,7 @@
 - **G3 — accepted.** Results saved as unreviewed; the user explicitly accepts; AI evaluation, user-accepted evaluation and official grade stay distinct; reassessment creates a new record.
 - **G4 — accepted.** Basis flags, provisional reasons tagged by origin, and categorical confidence separately for source and model, replacing `status` and `REAL confidence`.
 - **G5 — accepted.** Official solutions hidden by default; unlocked only by a genuinely submitted attempt or an explicit early reveal recorded in the audit log.
-- **G6 — accepted with a clarification.** Symbolic/numerical equivalence checks are optional supporting evidence only. Numerical spot checks cannot prove equivalence. A successful check never automatically awards credit or accepts an evaluation. Failed or inconclusive checks mean "not checked", not "incorrect". Safe parsing (no `eval`), input limits, a separate process and a time limit are required.
+- **G6 — accepted with a clarification.** Symbolic/numerical equivalence checks are optional supporting evidence only. Numerical spot checks cannot prove equivalence. A successful check never automatically awards credit or accepts an evaluation. Failed or inconclusive checks mean "not checked", not "incorrect". Safe parsing (no `eval`), input limits, a separate process and a time limit are required. Confirmed 2026-12-18: a completed check that finds the expressions *not* equivalent is kept as weak evidence for the model, but never makes an answer "incorrect" by itself.
 - **G7 — accepted.** User-confirmed question structure, solution links and point allocations before grading; AI may suggest.
 - **G8 — accepted.** Each question evaluated and validated independently; totals computed in code.
 - **G9 — accepted.** Every deduction has an evidence trail (answer step, solution or rubric step, reasoning) shown together.

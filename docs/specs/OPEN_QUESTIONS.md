@@ -4,8 +4,8 @@
 
 | Prefix | Specification | Issue | Recorded as |
 |---|---|---|---|
-| D1–D8 | [OCW course importer](ocw-importer.md) | #5 | D-013 |
-| F1–F9 | [File ingestion, parsing and OCR](file-ingestion.md) | #6 | D-014 |
+| D1–D9 | [OCW course importer](ocw-importer.md) | #5 | D-013 |
+| F1–F10 | [File ingestion, parsing and OCR](file-ingestion.md) | #6 | D-014 |
 | G1–G10 | [Explainable hybrid grading](grading.md) | #8 | D-015 |
 | A1–A10 | [Provider-independent AI integrations](ai-integrations.md) | #7 | D-016 |
 | N1–N9 | [Advanced academic analytics](analytics.md) | #9 | D-017 |
@@ -15,6 +15,7 @@
 | Q1–Q3 | Process and implementation order | — | D-021 |
 
 ## Answers that changed or tightened a recommendation
+- **D9, F10 (added 2026-12-18):** reconcile the specs with the Phase 0 issues: Web mode is built first (#31), and Tier 1 also covers DOCX and importer HTML (#30). The G6 "not equivalent" case was confirmed as weak evidence.
 - **A1, A2, A10:** official OpenAI and Anthropic SDK adapters plus the fake provider; no local-model runtime or OpenAI-compatible adapter yet.
 - **A3:** consent for every submission sent externally, never remembered across a course.
 - **A4:** the OS credential store is preferred; `.env` is the fallback.

@@ -1,9 +1,9 @@
 # Specification: Optional Cloud Deployment Profile
 
-**Issue:** #12 · **Parent:** #4 · **Status:** Exploratory proposal, awaiting owner decisions
+**Issue:** #12 · **Parent:** #4 · **Status:** Decided at specification level (D-020 in `docs/DECISIONS.md`): no cloud work now; local backup/restore prioritized under D-008
 **Related:** authentication (#11), file store (#6 §4.1), AI integrations (#7), backup and restore (D-008) · **Baseline:** SPEC — local web application (unchanged by this document)
 
-Issue #12 asks whether a hosted deployment is worth supporting, without making the product cloud-first. This document compares the options, documents a threat model and data flows, and recommends a staged answer. Section 9 lists the decisions. Every decision is **pending** until the owner confirms it. No hosting provider is chosen here (requirement 9).
+Issue #12 asks whether a hosted deployment is worth supporting, without making the product cloud-first. This document compares the options, documents a threat model and data flows, and recommends a staged answer. The owner answered the decisions in section 9 on PR #26 (recorded as D-020). Approval is at specification level only: it does not authorize implementing optional or deferred parts early. No server is rented and no recurring hosting cost is incurred without a separate explicit decision (C3). No hosting provider is chosen here (requirement 9).
 
 ## 1. What would cloud access be for?
 Answers open questions 1 and 2. The concrete reasons a single student might want it:
@@ -96,19 +96,19 @@ Answers the budget part of open question 3. Indicative only, to be checked when 
 ## 8. What changes in the code base
 Nothing for profile L. For R: the authentication work in #11 §5 and the hardening in #11 §4. For S additionally: Dockerfiles and `compose.yaml`; a production start script that runs migrations after a backup; the Next.js standalone output; configuration for the trusted host names and the public origin; documentation (`docs/deploy/self-hosted.md`) including a restore drill. All optional and not required for any earlier milestone.
 
-## 9. Decisions for the owner
+## 9. Decisions
 | # | Decision | Recommendation | Owner decision |
 |---|---|---|---|
-| C1 | Concrete use case (open question 1) | Use from the owner's other devices. Nothing that needs a managed cloud service. | Pending |
-| C2 | Remote access from own devices vs multi-user hosting (open question 2) | Own devices only; no multi-user hosting (consistent with #11 U2). | Pending |
-| C3 | Budget and privacy (open question 3) | Prefer zero-cost profile R; if S, a small fixed-price server chosen by the owner, data in a jurisdiction the owner accepts, encrypted backups. | Pending |
-| C4 | Self-hosted vs managed (open question 4) | Self-hostable only. No managed service. | Pending |
-| C5 | Whether to build anything now | No. Write the backup/restore commands (useful locally) when D-008 is implemented; do profile R together with #11 U3 when the owner wants remote access; profile S after that, only if needed. | Pending |
-| C6 | Database in hosted mode | SQLite on a persistent volume; no move to a database server for a single user. | Pending |
-| C7 | Reverse proxy and TLS | A reverse proxy with automatic ACME certificates (Caddy is the simplest), or the VPN's own certificates. Chosen when S is built. | Pending |
-| C8 | Backups | Online SQLite backup + JSON/manifest backup (D-008); daily, 7 daily + 4 weekly, encrypted, second location; restore drill required. | Pending |
+| C1 | Concrete use case (open question 1) | Use from the owner's other devices. Nothing that needs a managed cloud service. | **Decided:** other-device access is a possible future convenience, not a current requirement. |
+| C2 | Remote access from own devices vs multi-user hosting (open question 2) | Own devices only; no multi-user hosting (consistent with #11 U2). | **Accepted:** if remote access is ever added, it is for the owner's own devices only. |
+| C3 | Budget and privacy (open question 3) | Prefer zero-cost profile R; if S, a small fixed-price server chosen by the owner, data in a jurisdiction the owner accepts, encrypted backups. | **Decided:** prefer zero-cost private-network access to the home PC. No rented server or recurring hosting cost without a separate explicit decision. |
+| C4 | Self-hosted vs managed (open question 4) | Self-hostable only. No managed service. | **Accepted.** |
+| C5 | Whether to build anything now | No. Write the backup/restore commands (useful locally) when D-008 is implemented; do profile R together with #11 U3 when the owner wants remote access; profile S after that, only if needed. | **Accepted:** no cloud deployment work now. Reliable local backup/restore is prioritized as part of D-008; profile R revisited only if requested. |
+| C6 | Database in hosted mode | SQLite on a persistent volume; no move to a database server for a single user. | **Accepted** for any hosted profile that is ever approved. |
+| C7 | Reverse proxy and TLS | A reverse proxy with automatic ACME certificates (Caddy is the simplest), or the VPN's own certificates. Chosen when S is built. | **Deferred** until deployment is requested; prefer VPN-provided certificates or Caddy with automatic TLS where appropriate. |
+| C8 | Backups | Online SQLite backup + JSON/manifest backup (D-008); daily, 7 daily + 4 weekly, encrypted, second location; restore drill required. | **Accepted** for any future hosted profile. Local backup/restore is implemented earlier, as part of D-008. |
 
-After approval, record C1–C8 in `docs/DECISIONS.md`. No implementation follows immediately.
+Recorded as D-020. No cloud implementation follows. The local backup/restore in §5 is built earlier, as part of D-008.
 
 ## 10. Acceptance criteria for implementing a profile (later)
 - Local mode works with no cloud credentials and no network access other than OCW and optional AI (requirement 1).

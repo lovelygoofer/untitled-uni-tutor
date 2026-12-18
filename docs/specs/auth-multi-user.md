@@ -1,9 +1,9 @@
 # Specification: Optional Authentication and Multi-User Support
 
-**Issue:** #11 · **Parent:** #4 · **Status:** Exploratory proposal, awaiting owner decisions
+**Issue:** #11 · **Parent:** #4 · **Status:** Decided at specification level (D-019 in `docs/DECISIONS.md`): local hardening (U5) approved; remote access and multi-user deferred
 **Related:** optional cloud deployment (#12) · **Baseline:** SPEC — local web application, one user (unchanged by this document)
 
-Issue #11 asks for an exploration, not a feature. This document does **not** change the approved single-user baseline. It answers the issue's questions, proposes what to do now (a small amount of local hardening that is useful regardless) and what to defer, and documents the path if multi-user support is ever wanted. Section 9 lists the decisions. Every decision is **pending** until the owner confirms it.
+Issue #11 asks for an exploration, not a feature. This document does **not** change the approved single-user baseline. It answers the issue's questions, proposes what to do now (a small amount of local hardening that is useful regardless) and what to defer, and documents the path if multi-user support is ever wanted. The owner answered the decisions in section 9 on PR #26 (recorded as D-019). Approval is at specification level only: it does not authorize implementing optional or deferred parts early.
 
 ## 1. Which need are we talking about?
 Answers open question 1. "Multi-user" covers three very different needs:
@@ -36,7 +36,7 @@ Authentication becomes necessary the moment the app is reachable from **another 
 3. **Cross-site request protection:** state-changing endpoints accept only `application/json` bodies (which a plain HTML form can't send cross-site without CORS preflight) and require a custom header (e.g. `X-Requested-With: untitled-uni-tutor`) that the frontend always sends. Requests with an `Origin` that isn't in `APP_CORS_ORIGINS` are rejected for unsafe methods.
 4. **No wildcard CORS**, ever (already true).
 
-These are small backend changes and could land in a separate PR right after approval (decision U5), before any feature that changes data.
+These are small backend changes. Decision U5 requires them **before the first state-changing API endpoint is exposed**. They are defence in depth: no single one of them is sufficient CSRF protection on its own, so all of them are applied together. Binding to a non-loopback address stays refused unless a separately approved, authenticated remote mode exists.
 
 ## 5. If remote access by the owner is wanted (need B)
 Design, to be implemented only after the owner chooses it (U3) and together with #12:
@@ -73,18 +73,18 @@ Cheap habits that make a later move possible, without adding accounts:
 | Remote owner access (§5) | Moderate: login UI, sessions, rate limiting, setup command, HTTPS documentation. Risk: misconfiguration exposing the app; mitigated by refusing to bind beyond loopback without auth and by recommending a VPN |
 | Multi-user (§6) | Large and permanent: every query, file access and AI record gains an ownership check; tests multiply; legal and operational duties for other people's data |
 
-## 9. Decisions for the owner
+## 9. Decisions
 | # | Decision | Recommendation | Owner decision |
 |---|---|---|---|
-| U1 | Which need, if any (open question 1) | None urgently. A is solved by Windows accounts (U4); B is the only one worth designing; C has no use case. | Pending |
-| U2 | Multi-user support (need C) | **Defer** (effectively reject for now). Revisit only with a concrete use case. Record the decision so it isn't silently reopened. | Pending |
-| U3 | Remote access by the owner (need B) | Defer until #12 is decided. If wanted: one owner account, Argon2id, server-side sessions, HTTPS, reachable only through a private network (§5). | Pending |
-| U4 | Separate Windows accounts for separate people (open question 2) | Yes. Document per-account data folders in the README; no in-app profiles for now. | Pending |
-| U5 | Local hardening (§4) | Do it now, in a small PR independent of everything else: loopback-only check, Host header check, JSON-only and custom-header protection for unsafe methods. | Pending |
-| U6 | Authentication libraries if ever needed | `argon2-cffi` or `pwdlib` for password hashing; an established WebAuthn library for passkeys; an OpenID Connect library only for need C. | Pending |
-| U7 | Schema preparation for multi-user | None now; keep scoping in services (§7). | Pending |
+| U1 | Which need, if any (open question 1) | None urgently. A is solved by Windows accounts (U4); B is the only one worth designing; C has no use case. | **Decided:** no immediate need for in-app profiles or remote access; remote access may be reconsidered if actually needed. |
+| U2 | Multi-user support (need C) | **Defer** (effectively reject for now). Revisit only with a concrete use case. Record the decision so it isn't silently reopened. | **Accepted:** independent multi-user support deferred. |
+| U3 | Remote access by the owner (need B) | Defer until #12 is decided. If wanted: one owner account, Argon2id, server-side sessions, HTTPS, reachable only through a private network (§5). | **Deferred:** no remote access until the owner explicitly requests it and the cloud/private-network design is settled. |
+| U4 | Separate Windows accounts for separate people (open question 2) | Yes. Document per-account data folders in the README; no in-app profiles for now. | **Accepted.** Document per-account data locations. |
+| U5 | Local hardening (§4) | Do it now, in a small PR independent of everything else: loopback-only check, Host header check, JSON-only and custom-header protection for unsafe methods. | **Accepted, with timing:** implement before the first state-changing API is exposed. These checks are defence in depth, not individually sufficient CSRF protection. Non-loopback binding stays refused unless a separately approved authenticated remote mode exists. |
+| U6 | Authentication libraries if ever needed | `argon2-cffi` or `pwdlib` for password hashing; an established WebAuthn library for passkeys; an OpenID Connect library only for need C. | **Accepted.** No authentication dependencies until authentication is actually approved. |
+| U7 | Schema preparation for multi-user | None now; keep scoping in services (§7). | **Accepted.** No multi-user schema fields now. |
 
-After approval, record U1–U7 in `docs/DECISIONS.md`. Only U5 leads to implementation now.
+Recorded as D-019. Only U5 leads to implementation, before the first state-changing endpoint; nothing else in this document is to be built until the owner explicitly asks.
 
 ## 10. Testing
 - **Now (U5):** requests with a foreign `Host` header are rejected; a cross-origin form-encoded `POST` is rejected; a `POST` without the custom header is rejected; startup refuses a non-loopback host without authentication.

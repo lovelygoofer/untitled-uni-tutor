@@ -1,9 +1,9 @@
 # Specification: Advanced Academic Analytics
 
-**Issue:** #9 · **Parent:** #4 · **Status:** Proposed, awaiting owner decisions
+**Issue:** #9 · **Parent:** #4 · **Status:** Approved at specification level (D-017 in `docs/DECISIONS.md`); not yet implemented
 **Depends on:** course importer (#5), grading (#8), personal deadlines and completion tracking (Phase 1) · **Optional:** AI integrations (#7) for explanations only
 
-This document turns issue #9 into an implementable design. Section 10 lists the decisions the owner needs to make. Every decision is **pending** until the owner confirms it.
+This document turns issue #9 into an implementable design. The owner answered the decisions in section 10 on PR #26 (recorded as D-017). Approval is at specification level only: it does not authorize implementing optional or deferred parts early.
 
 Analytics is **read-only**: it never changes grades, course records, completion state or schedules (functional requirement 8). It is built in ROADMAP Phase 4, after the workspace and grading exist, and must not delay them.
 
@@ -64,13 +64,13 @@ Answers open question 3.
 | Inconsistent scales in the window | Separate panels per scale, never mixed |
 | Records with missing fields (e.g. no maximum) | Excluded with a count: "2 evaluations without a maximum are not included" |
 
-Minimum samples (configurable, labelled as heuristics):
+Minimum samples (decision N3: initial, configurable heuristics, **not** scientifically validated cutoffs):
 - **Trend:** at least **5** accepted evaluations of the same grading mode, spread over at least **3** different weeks (to avoid calling one busy afternoon a trend).
 - **Topic insight:** at least **3** evaluated items mapped to the topic, from at least **2** different assignments.
 - **Recurring error:** the same category in at least **3** items from at least **2** different assignments.
 - **Schedule adherence:** at least **3** passed personal deadlines.
 
-These numbers are not statistically rigorous. They exist to stop the dashboard from drawing conclusions from one or two data points, and the UI says that.
+These numbers are not statistically rigorous. They exist to stop the dashboard from drawing conclusions from one or two data points, and the UI says that. Below a threshold the UI always says that there is not enough data; it never draws or implies a trend.
 
 ## 6. Trends without false precision
 For `points` results: compare the median percentage of the earlier half of the window with the later half. Report **"higher"**, **"lower"** or **"about the same"** (difference under 10 percentage points), with both medians and the record count. For `verdict` results: the same comparison on the share of items judged `correct`. No regression lines, no forecasts, no "you will finish on …" predictions (requirement and metric principles).
@@ -78,7 +78,7 @@ For `points` results: compare the median percentage of the earlier half of the w
 ## 7. Topics and recurring errors
 - **Topic insights appear only when topic associations exist** (acceptance criterion). Associations come from the importer's syllabus structure (a problem set linked to a unit) or from the user tagging assignment items with topics. AI may *suggest* tags; they count only once the user confirms them.
 - `topics.review` lists topics where the share of `correct`/full-credit items is lowest, each with its sample size and drill-down. Wording: "Topics with the most room for review", not "weak areas".
-- `errors.recurring` groups issues from accepted evaluations by the fields the grading schema already defines (#8 §5: each issue has a `kind` of `error`, `omission`, `unjustified_step` or `notation`, and a severity). Free-text rationales are not mined. A finer, fixed list of categories (for example `algebra_slip`, `wrong_rule`, `sign_error`) would make this view much more useful, but it is a change to the grading schema, so it is a separate decision (**N9**).
+- `errors.recurring` groups issues from accepted evaluations by the fields the grading schema already defines (#8 §5: each issue has a `kind` of `error`, `omission`, `unjustified_step` or `notation`, and a severity). Free-text rationales are not mined. Decision N9 adds an optional `category` to grading issues, taken from a small, versioned list (for example `algebra_slip`, `wrong_rule`, `sign_error`). The grading model may only choose from that list or leave it empty; it never invents a category. Values outside the list fail validation. The user can edit the category. Issues without one are grouped by `kind`.
 
 ## 8. AI explanations (later, optional)
 Answers open question 2. Not in the first release. When added (through #7), an AI explanation:
@@ -106,20 +106,20 @@ Answers open question 4.
 
 **Charts:** a small, dependency-light chart library in the frontend, or plain SVG, with accessible colours and a data table behind every chart. The library choice is made at implementation time.
 
-## 10. Decisions for the owner
+## 10. Decisions
 | # | Decision | Recommendation | Owner decision |
 |---|---|---|---|
-| N1 | Useful metrics for a self-directed student (open question 1) | The table in §4: progress, next up, schedule adherence and workload, results per assignment, trends, topics to review, recurring errors. Nothing predictive. | Pending |
-| N2 | Deterministic first (open question 2) | Yes. All first-release metrics are formulas over records. AI explanations later, on request, labelled and checked (§8). | Pending |
-| N3 | Minimum sample sizes (open question 3) | Trend 5 evaluations over 3 weeks; topic 3 items from 2 assignments; recurring error 3 items from 2 assignments; adherence 3 deadlines. Configurable, labelled heuristics. | Pending |
-| N4 | Essential vs decorative views (open question 4) | Essential and deferred lists in §9. Tables first; charts always have a table behind them. | Pending |
-| N5 | Which evaluations count | Only user-accepted evaluations by default, latest per submission; unreviewed AI results via an explicit toggle that labels the metric AI-derived. | Pending |
-| N6 | Recalculation vs history | Live recalculation, plus user-saved immutable snapshots with formula version and record IDs. | Pending |
-| N7 | Cross-course comparison | Off by default; only side by side, only for matching grading modes and maximum sources. | Pending |
-| N8 | Export format | CSV per table and a JSON report with formula versions and record IDs. | Pending |
-| N9 | Finer error categories in grading | Add an optional `category` from a fixed, versioned list to each grading issue (#8 §5), chosen by the model and editable by the user. Until then, group by `kind` only. | Pending |
+| N1 | Useful metrics for a self-directed student (open question 1) | The table in §4: progress, next up, schedule adherence and workload, results per assignment, trends, topics to review, recurring errors. Nothing predictive. | **Accepted.** |
+| N2 | Deterministic first (open question 2) | Yes. All first-release metrics are formulas over records. AI explanations later, on request, labelled and checked (§8). | **Accepted.** |
+| N3 | Minimum sample sizes (open question 3) | Trend 5 evaluations over 3 weeks; topic 3 items from 2 assignments; recurring error 3 items from 2 assignments; adherence 3 deadlines. Configurable, labelled heuristics. | **Accepted** as initial configurable heuristics, not scientifically validated cutoffs. Insufficient data is always shown as such, never implied as a trend. |
+| N4 | Essential vs decorative views (open question 4) | Essential and deferred lists in §9. Tables first; charts always have a table behind them. | **Accepted.** |
+| N5 | Which evaluations count | Only user-accepted evaluations by default, latest per submission; unreviewed AI results via an explicit toggle that labels the metric AI-derived. | **Accepted.** |
+| N6 | Recalculation vs history | Live recalculation, plus user-saved immutable snapshots with formula version and record IDs. | **Accepted.** |
+| N7 | Cross-course comparison | Off by default; only side by side, only for matching grading modes and maximum sources. | **Accepted.** |
+| N8 | Export format | CSV per table and a JSON report with formula versions and record IDs. | **Accepted.** |
+| N9 | Finer error categories in grading | Add an optional `category` from a fixed, versioned list to each grading issue (#8 §5), chosen by the model and editable by the user. Until then, group by `kind` only. | **Accepted:** a small versioned category list; categories optional; the grading model may only choose from the list, never invent categories. |
 
-After approval, record N1–N9 in `docs/DECISIONS.md` and implement: metric functions with tests → `docs/METRICS.md` generation → read-only analytics API → progress and schedule views → results table → trends, topics and errors → export → snapshots.
+Implementation order (last in the overall order, per D-021): metric functions with tests → `docs/METRICS.md` generation → read-only analytics API → progress and schedule views → results table → trends, topics and errors → export → snapshots.
 
 ## 11. Testing
 - **Formulas:** each metric function is unit-tested against small hand-built datasets with known answers.

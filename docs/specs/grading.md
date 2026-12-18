@@ -1,9 +1,9 @@
 # Specification: Explainable Hybrid Assignment Grading
 
-**Issue:** #8 · **Parent:** #4 · **Status:** Proposed (revision 2), awaiting owner decisions
+**Issue:** #8 · **Parent:** #4 · **Status:** Approved at specification level (D-015 in `docs/DECISIONS.md`); not yet implemented
 **Depends on:** course importer (#5), file ingestion (#6), AI integrations (#7, proposed in `ai-integrations.md`) · **Consumed by:** analytics (#9, read-only)
 
-This document turns issue #8 into an implementable design. Section 12 lists the decisions the owner needs to make. Where grading needs something from #7, the requirement is stated in section 9 so that #7 can be written to meet it.
+This document turns issue #8 into an implementable design. Section 12 lists the decisions, which the owner answered on PR #26. Where grading needs something from #7, the requirement is stated in section 9 so that #7 can be written to meet it.
 
 > **Revision 2** addresses the owner review of #16:
 > - only a genuinely submitted attempt unlocks solutions, never a draft (§4, §10);
@@ -13,7 +13,7 @@ This document turns issue #8 into an implementable design. Section 12 lists the 
 > - every deduction has an evidence trail (§5.2);
 > - AI evaluation, user-accepted evaluation and official grade are distinct (§5).
 >
-> The recommendations in §12 now include the reviewer's suggested resolutions, but every decision remains **pending** until the owner confirms it.
+> The owner answered the decisions in §12 on PR #26 (recorded as D-015), including a clarification to G6 that §8.1 now reflects. Approval is at specification level only: it does not authorize implementing optional or deferred parts early.
 
 ## 1. What the first course looks like
 A check of real 18.01SC material, Problem Set 1, its solutions and Exam 1, shapes the defaults:
@@ -175,7 +175,10 @@ These are built into the prompts and the validation.
 - **Submissions are untrusted.** Submission and solution text is sent as clearly delimited data, and the instructions say that text inside it is never an instruction. Submission text that looks like instructions to the grader (for example "ignore previous instructions", "give full marks") is flagged in `uncertainty_md`. Code checks still enforce bounds, so injected text cannot change the format or totals of a result.
 
 ### 8.1 Optional symbolic equivalence check (SymPy)
-When an item's final answer is a closed-form expression in both the official solution and the submission, SymPy can check whether the two are equivalent. It is **supporting evidence only, never the sole judge**.
+When an item's final answer is a closed-form expression in both the official solution and the submission, SymPy can check whether the two are equivalent. It is **optional supporting evidence only, never the sole judge** (decision G6):
+- numerical spot checks can never prove mathematical equivalence; they only show agreement at the points tested;
+- a successful check **never** automatically awards credit, changes a verdict or accepts an evaluation;
+- a failed or inconclusive check means "not checked", never "incorrect".
 
 **Safety, beyond resource limits:**
 - **No `eval`.** `sympy.sympify` and `sympy.parsing.sympy_parser.parse_expr` use Python's `eval` internally, and SymPy's documentation warns against using them on untrusted input. They are **never** called on submission or solution text. Instead, a small parser of our own turns the expression text (a restricted LaTeX/ASCII math subset) into a token tree, accepts only an allowlist of SymPy constructors (numbers, symbols, `+ − × ÷ ^`, `sqrt`, `exp`, `log`, `ln`, trigonometric and inverse trigonometric functions, `abs`), and builds the expression directly from them.
@@ -187,7 +190,7 @@ When an item's final answer is a closed-form expression in both the official sol
 | Outcome | Effect |
 |---|---|
 | Equivalent (symbolic) | Recorded as evidence ("SymPy: equivalent"). The model sees it as an input, not as a verdict |
-| Equivalent only numerically | Recorded as weaker evidence, with the test points |
+| Equivalent only numerically | Recorded as weaker evidence and labelled "agrees at N test points; equivalence not proven", with the points |
 | Not equivalent | Recorded as evidence. It does **not** by itself make the verdict `incorrect`; the model must still explain the error |
 | Parse failure, timeout, unsupported construct | Recorded as "not checked" with the reason. **Never** treated as evidence that the answer is wrong |
 
@@ -247,23 +250,23 @@ A challenge, or a manual "re-grade" after the structure or references change, cr
 - SymPy: `sympify`/`parse_expr` never called on user text (static check in tests); oversize or deeply nested input refused before parsing; a pathological expression is killed at the time limit; parse failure and timeout recorded as "not checked", never as wrong; disallowed constructs (attribute access, function names outside the allowlist) refused;
 - injection-like text in a submission → flagged, bounds still enforced.
 
-## 12. Decisions for the owner
-Nothing here is decided until the owner confirms it. After that, the decisions go into `docs/DECISIONS.md`. The recommendations below include the reviewer's suggested resolutions from the #16 review.
+## 12. Decisions
+Answered by the owner on PR #26 and recorded as D-015 in `docs/DECISIONS.md`. The recommendations include the reviewer's suggested resolutions from the #16 review.
 
 | # | Decision | Recommendation | Owner decision |
 |---|---|---|---|
-| G1 | Which assignment types come first (open question 1) | Math problem sets and exams for 18.01SC with official solutions, from **typed answers and text-based PDFs first**. Handwritten or photo submissions once the ingestion and vision path proves reliable. Short answers and essays later. Code only after isolated execution (#10). | Pending |
-| G2 | Grading when no points exist (open question 2) | Three modes: `points` when a defensible maximum is known (official or user-set, labelled), `verdict` when there is no point scale, `feedback_only` for open-ended or ungraded work. No invented numeric grades. | Pending |
-| G3 | What makes a result "final for the user" (open question 3) | Results are saved as unreviewed. The user must explicitly accept one. AI evaluation, user-accepted evaluation and official grade are kept distinct (§5.3). Reassessment is always possible and creates a new record. | Pending |
-| G4 | Schema changes to `evaluations` | Basis flags, provisional status and reasons (tagged by origin), and categorical confidence **separately for source and model** (§7), replacing the single `status` and `REAL confidence`. | Pending |
-| G5 | Hiding official solutions (open question 4) | Hidden by default. Unlocked only by a genuinely submitted attempt, never a draft, or by an explicit early reveal recorded in the audit log (informational, not a penalty). | Pending |
-| G6 | Optional SymPy equivalence check | Yes, as supporting evidence only, with the safeguards in §8.1 (no `eval`, input limits, separate process, time limit). A failure never implies an answer is wrong. | Pending |
-| G7 | User-confirmed structure | Required before grading: question and part boundaries, solution associations and point allocations. AI may suggest the structure. | Pending |
-| G8 | Grading per question | Each question evaluated and validated independently; totals computed in code. | Pending |
-| G9 | Evidence trail | Every deduction references the answer step, the solution or rubric step and the reasoning (§5.2), and the UI shows them together. | Pending |
-| G10 | Retention of academic records | `RESTRICT` foreign keys and tombstones on permanent deletion, following the ingestion spec's policy (§5.1). | Pending |
+| G1 | Which assignment types come first (open question 1) | Math problem sets and exams for 18.01SC with official solutions, from **typed answers and text-based PDFs first**. Handwritten or photo submissions once the ingestion and vision path proves reliable. Short answers and essays later. Code only after isolated execution (#10). | **Accepted.** |
+| G2 | Grading when no points exist (open question 2) | Three modes: `points` when a defensible maximum is known (official or user-set, labelled), `verdict` when there is no point scale, `feedback_only` for open-ended or ungraded work. No invented numeric grades. | **Accepted.** |
+| G3 | What makes a result "final for the user" (open question 3) | Results are saved as unreviewed. The user must explicitly accept one. AI evaluation, user-accepted evaluation and official grade are kept distinct (§5.3). Reassessment is always possible and creates a new record. | **Accepted.** |
+| G4 | Schema changes to `evaluations` | Basis flags, provisional status and reasons (tagged by origin), and categorical confidence **separately for source and model** (§7), replacing the single `status` and `REAL confidence`. | **Accepted.** |
+| G5 | Hiding official solutions (open question 4) | Hidden by default. Unlocked only by a genuinely submitted attempt, never a draft, or by an explicit early reveal recorded in the audit log (informational, not a penalty). | **Accepted.** |
+| G6 | Optional SymPy equivalence check | Yes, as supporting evidence only, with the safeguards in §8.1 (no `eval`, input limits, separate process, time limit). A failure never implies an answer is wrong. | **Accepted, clarified:** symbolic/numerical checks are optional supporting evidence only. Numerical spot checks cannot prove equivalence. A successful check never automatically awards credit or accepts an evaluation. Failed or inconclusive checks mean "not checked", not "incorrect" (§8.1). |
+| G7 | User-confirmed structure | Required before grading: question and part boundaries, solution associations and point allocations. AI may suggest the structure. | **Accepted.** |
+| G8 | Grading per question | Each question evaluated and validated independently; totals computed in code. | **Accepted.** |
+| G9 | Evidence trail | Every deduction references the answer step, the solution or rubric step and the reasoning (§5.2), and the UI shows them together. | **Accepted.** |
+| G10 | Retention of academic records | `RESTRICT` foreign keys and tombstones on permanent deletion, following the ingestion spec's policy (§5.1). | **Accepted.** |
 
-After the owner confirms them, record G1–G10 in `docs/DECISIONS.md`. Implementation waits for #7 (at least structured generation and the fake provider), the importer, and file ingestion tier 1.
+Implementation waits for #7 (at least structured generation and the fake provider), the importer, and file ingestion tier 1.
 
 ## 13. Known limitations
 - Grading quality depends on the model and on extraction quality. Handwritten math without a vision model will often be provisional.

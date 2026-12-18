@@ -1,9 +1,9 @@
 # Specification: Provider-Independent AI Integrations
 
-**Issue:** #7 · **Parent:** #4 · **Status:** Proposed, awaiting owner decisions
+**Issue:** #7 · **Parent:** #4 · **Status:** Approved at specification level (D-016 in `docs/DECISIONS.md`); not yet implemented
 **Depends on:** application framework (#13), file ingestion (#6) for grounded tasks · **Feeds:** summaries and course Q&A, grading (#8 §9), the optional vision OCR route (#6 §6), analytics explanations (#9, optional)
 
-This document turns issue #7 into an implementable design. Section 13 lists the decisions the owner needs to make. Every decision is **pending** until the owner confirms it. After that, the decisions go into `docs/DECISIONS.md`.
+This document turns issue #7 into an implementable design. The owner answered the decisions in section 13 on PR #26; several answers changed the original recommendations, and the text below has been updated to match them. Approval is at specification level only: it does not authorize implementing optional or deferred parts early.
 
 The design meets the requirements that the grading spec (#8 §9) places on this layer: structured generation, model choice per task, versioned prompts, optional vision input, separate error types and a deterministic fake provider.
 
@@ -15,7 +15,7 @@ The design meets the requirements that the grading spec (#8 §9) places on this 
 ## 2. Concepts
 | Concept | Meaning |
 |---|---|
-| **Provider** | A configured connection: adapter type, endpoint, credential reference, display name. Example: "Anthropic (my key)", "Local Ollama". |
+| **Provider** | A configured connection: adapter type, endpoint, credential reference, display name. Example: "Anthropic (my key)", "OpenAI (my key)". |
 | **Model profile** | A provider plus a model ID plus settings (maximum output, effort/temperature where supported, timeout). Example: `grading-strong`. |
 | **Task** | A named use with its own model profile and prompt templates: `summary`, `course_qa`, `grading`, `grading_segmentation`, `answer_linking`, `vision_transcription`, `feedback_explanation`. |
 | **Prompt template** | A versioned file in the repository, e.g. `app/ai/prompts/grading.v1.md`. Its identity is `name.vN` plus a content hash. |
@@ -24,7 +24,7 @@ The design meets the requirements that the grading spec (#8 §9) places on this 
 ## 3. Adapter interface
 ```python
 class ProviderAdapter(Protocol):
-    kind: str                                   # "anthropic", "openai_compatible", "fake", ...
+    kind: str                                   # "anthropic", "openai", "fake"; later e.g. "openai_compatible"
     def capabilities(self, model: str) -> ModelCapabilities: ...
     def generate(self, req: GenerateRequest, *, cancel: CancelToken) -> GenerateResponse: ...
     def count_tokens(self, req: GenerateRequest) -> int | None: ...   # None when the provider can't
@@ -49,36 +49,36 @@ Answers open questions 1 and 2.
 
 | Adapter | Covers | Why |
 |---|---|---|
-| `anthropic` (official SDK) | Claude models | Native structured outputs (JSON-schema-constrained responses), vision and PDF input, token counting, prompt caching, a models endpoint that reports context and output limits, and refusal reported as its own stop reason. |
-| `openai_compatible` (plain HTTP via `httpx`) | Any server that speaks the widely used chat-completions format: local runtimes such as Ollama, LM Studio and llama.cpp's server, plus hosted services that offer that format | One adapter gives **local models** from day one with no extra dependency. Structured output is `native` only where the server supports JSON-schema output, otherwise `prompt_only` (we still validate). |
+| `anthropic` (official Anthropic SDK) | Claude models | Native structured outputs (JSON-schema-constrained responses), vision and PDF input, token counting, prompt caching, a models endpoint that reports context and output limits, and refusal reported as its own stop reason. |
+| `openai` (official OpenAI SDK) | OpenAI models | Native JSON-schema structured outputs, vision input, usage reporting and an explicit refusal field. |
 | `fake` | Tests and offline development | Deterministic, scripted results, including failures (§12). |
 
-**Recommendation:** ship `anthropic` + `openai_compatible` + `fake`. Other vendor-specific adapters (Gemini, OpenAI's own API features beyond chat completions, Mistral, …) are added when someone needs them; the interface does not change. The concrete default model IDs are **not** written into code. They live in configuration with a documented starting suggestion, because model names change every few months.
+**Decided (A1):** ship `anthropic` + `openai` + `fake`, each adapter using the vendor's official SDK. Other adapters (Gemini, Mistral, …) are added when someone needs them; the interface does not change. The concrete default model IDs are **not** written into code. They live in configuration with a documented starting suggestion, because model names change every few months.
 
-**Local models** are part of the contract (open question 2): `openai_compatible` with an endpoint on `localhost` is marked `is_local = true`, which matters for consent (§6). Expect lower quality from small local models on grading; the UI says so when a local profile is assigned to `grading`.
+**Local models are deferred (A2).** The first implementation has no local model runtime and no `openai_compatible` adapter. The adapter interface stays extensible so that one can be added later, without redesign, once a real local-model use case is chosen: it would be an `openai_compatible` adapter (plain HTTP, covering runtimes such as Ollama and LM Studio) with endpoints on `localhost` marked `is_local = true`. The `is_local` field, the consent rules for local providers (§6) and the `localhost` exception in the URL policy (§5) are kept in this spec for that future adapter, but are inactive until it exists.
 
 **Embeddings** are not needed in the first release: search uses SQLite FTS5 (#6, decision F5). Not every provider offers embeddings (Anthropic, for example, does not have its own embeddings endpoint), so semantic search, if added later, gets its own `EmbeddingAdapter` and its own configuration rather than assuming the chat provider has one.
 
 ## 5. Configuration and secrets
 - Providers and model profiles are stored in SQLite (`ai_providers`, `ai_model_profiles`, `ai_task_routes`) and edited in a Settings → AI page. Defaults: every task unassigned until the user configures a provider. One "default" profile can be assigned to all tasks in one click, with per-task overrides.
-- **Secrets are never stored in SQLite, in source control, in the browser bundle, in logs or in academic records** (functional requirement 9). A provider row holds a *credential reference*, resolved in this order:
-  1. an environment variable named in the reference (e.g. `APP_AI_ANTHROPIC_API_KEY`), read from the process environment or the repository-root `.env` (already git-ignored);
-  2. optionally, the operating system's credential store through the `keyring` library (Windows Credential Manager, macOS Keychain, Secret Service on Linux), when the owner enables it (decision A4).
+- **Secrets are never stored in SQLite, in browser storage, in source control, in the browser bundle, in logs or in academic records** (functional requirement 9). A provider row holds a *credential reference*, resolved in this order (decision A4):
+  1. the operating system's credential store through the `keyring` library (Windows Credential Manager, macOS Keychain, Secret Service on Linux), **preferred whenever it is available**;
+  2. as a fallback, an environment variable named in the reference (e.g. `APP_AI_ANTHROPIC_API_KEY`), read from the process environment or the repository-root `.env` (already git-ignored). Settings shows which source a key came from.
 - The browser can **set** a key (sent once over the local connection to the backend, which writes it to the credential store) but can never **read** one back. The API only returns "key set / not set" and the last four characters.
 - Logs pass through a redaction filter: known secret values, `Authorization`/`x-api-key` headers and anything matching common key formats are replaced with `[redacted]`. A test asserts that a configured key never appears in logs, error responses, audit events or AI operation records.
-- Custom endpoints go through the same URL policy as the importer (#5 §7.1) **except** that `localhost` is allowed for `openai_compatible`, because local model servers live there. Redirects to a different host are not followed for AI requests.
+- Custom endpoints go through the same URL policy as the importer (#5 §7.1) **except** that, once a local adapter exists (deferred, A2), `localhost` will be allowed for it, because local model servers live there. Redirects to a different host are not followed for AI requests.
 
 ## 6. Privacy, consent and disclosure
 Answers open question 3. Sending a student's own work to a third party is the most sensitive thing this application does.
 
-- **Disclosure everywhere it matters.** Every AI action button shows where the data goes: "Sends to Anthropic (claude-…)" or "Runs locally (Ollama)". The Settings page explains, per provider, that the provider's own data-retention terms apply and links to them.
-- **Global switch:** `allow_external_ai` (default **off**). While it is off, only providers marked local can be used. Turning it on shows a one-time explanation and is recorded in the audit log.
-- **Per-category consent for external providers**, stored per course and remembered until revoked:
+- **Disclosure everywhere it matters.** Every AI action clearly names the provider and model **and the data being sent**: for example "Sends the extracted text of Problem 3 of your submission to Anthropic (claude-…)". The Settings page explains, per provider, that the provider's own data-retention terms apply and links to them.
+- **Global switch:** `allow_external_ai` (default **off**). While it is off, no external provider can be used (and, until a local adapter exists, no AI feature runs). Turning it on shows a one-time explanation and is recorded in the audit log.
+- **Per-category consent for external providers** (decision A3):
   | Category | Examples | Default |
   |---|---|---|
-  | Course materials | OCW PDFs, transcripts, syllabus | Ask once per course |
-  | Personal submissions | The user's answers, uploads, photos of handwriting | **Ask every time** (per submission), with the option to remember for a course |
-  | Personal notes | Notes, personal deadlines | Ask every time |
+  | Course materials | OCW PDFs, transcripts, syllabus | Ask once per course; may be remembered for that course and **revoked** at any time in Settings |
+  | Personal submissions | The user's answers, uploads, photos of handwriting | **Explicit consent for every submission sent externally.** Never remembered across a course or for later submissions |
+  | Personal notes | Notes, personal deadlines | Ask every time; never remembered |
 - The vision OCR route in #6 §6 uses this same consent mechanism and stores the confirmation in `extractions.external_processing_json`.
 - **Data minimization:** only the passages needed for the task are sent (§7). File names, local paths and user profile data are never included. Submissions are sent as extracted text by default (#8 §9); images only when the task needs vision and consent covers it.
 - Nothing is sent automatically in the background. Batch actions ("grade all parts") show one confirmation listing the number of requests, the provider, the categories of data and an estimated cost.
@@ -161,24 +161,24 @@ Normalized error kinds (#8 §9 asks for these to be distinct):
 - **Degradation tests:** with no provider configured, every non-AI endpoint works and AI endpoints return `not_configured`.
 - **Optional live smoke test**, skipped unless a key is present in the environment, never run in CI.
 
-## 13. Decisions for the owner
+## 13. Decisions
 | # | Decision | Recommendation | Owner decision |
 |---|---|---|---|
-| A1 | First providers (open question 1) | `anthropic` (official SDK) + `openai_compatible` (plain HTTP, covers local runtimes and compatible hosted services) + `fake`. Others later, behind the same interface. | Pending |
-| A2 | Local models in the first contract (open question 2) | Yes, through `openai_compatible` on `localhost`, marked `is_local`. | Pending |
-| A3 | Consent before sending personal data (open question 3) | `allow_external_ai` off by default; per-category consent as in §6, submissions asked every time unless remembered for a course; every AI button names the destination. | Pending |
-| A4 | Where API keys live | Environment variable / `.env` by default; optional OS credential store through `keyring`. Never in SQLite or the browser. | Pending |
-| A5 | Usage and cost shown in the UI (open question 4) | Per-result tokens and estimated cost; a usage page with totals by day, task and course and CSV export; optional soft monthly budget. Costs from an editable price table, labelled as estimates. | Pending |
-| A6 | Storing full prompts and responses | Off by default (`store_ai_transcripts`); metadata, hashes and source references always stored. | Pending |
-| A7 | Fallbacks between models | None by default; an explicit per-task fallback profile, always recorded and shown. | Pending |
-| A8 | Result caching | Allowed for summaries and Q&A when every input in §9 matches; never for grading. | Pending |
-| A9 | Embeddings / semantic search | Deferred; FTS5 for now (#6 F5). A separate embedding adapter if added later. | Pending |
-| A10 | New dependencies | `anthropic` (official SDK), `httpx` (already used by tests and planned for the importer), optional `keyring`. `jsonschema` is not needed because Pydantic validates. | Pending |
+| A1 | First providers (open question 1) | `anthropic` (official SDK) + `openai_compatible` (plain HTTP, covers local runtimes and compatible hosted services) + `fake`. Others later, behind the same interface. | **Changed:** official OpenAI and Anthropic adapters plus the deterministic fake provider. The OpenAI-compatible/local-runtime adapter is deferred until a real local-model use case is selected; the provider interface stays extensible. |
+| A2 | Local models in the first contract (open question 2) | Yes, through `openai_compatible` on `localhost`, marked `is_local`. | **Changed:** no local model runtime in the first implementation; keep the extension point so Ollama/LM Studio can be added later without redesign. |
+| A3 | Consent before sending personal data (open question 3) | `allow_external_ai` off by default; per-category consent as in §6, submissions asked every time unless remembered for a course; every AI button names the destination. | **Accepted, stricter:** external AI off by default; explicit consent for **every** submission sent externally, never remembered across a course; course-material consent may be remembered per course and revoked; every action names the provider and the data being sent. |
+| A4 | Where API keys live | Environment variable / `.env` by default; optional OS credential store through `keyring`. Never in SQLite or the browser. | **Changed:** prefer the OS credential store when available; environment variables or the git-ignored `.env` as fallback. Never in SQLite, browser storage, logs or source control. |
+| A5 | Usage and cost shown in the UI (open question 4) | Per-result tokens and estimated cost; a usage page with totals by day, task and course and CSV export; optional soft monthly budget. Costs from an editable price table, labelled as estimates. | **Accepted.** The budget warns or asks; it never silently interrupts an operation. |
+| A6 | Storing full prompts and responses | Off by default (`store_ai_transcripts`); metadata, hashes and source references always stored. | **Accepted.** |
+| A7 | Fallbacks between models | None by default; an explicit per-task fallback profile, always recorded and shown. | **Accepted.** The actual provider and model are disclosed and recorded. |
+| A8 | Result caching | Allowed for summaries and Q&A when every input in §9 matches; never for grading. | **Accepted.** |
+| A9 | Embeddings / semantic search | Deferred; FTS5 for now (#6 F5). A separate embedding adapter if added later. | **Accepted.** |
+| A10 | New dependencies | `anthropic` (official SDK), `httpx` (already used by tests and planned for the importer), optional `keyring`. `jsonschema` is not needed because Pydantic validates. | **Changed:** official OpenAI SDK, official Anthropic SDK and `httpx`; `keyring` optional. No dependencies for deferred local inference or embeddings. |
 
-After approval, record A1–A10 in `docs/DECISIONS.md` and implement in this order: adapter interface, `fake` provider and `ai_operations` → configuration, secrets and redaction → `anthropic` adapter → error mapping and retries → consent and settings UI → context assembly and citations → `openai_compatible` adapter → usage page.
+Recorded as D-016 in `docs/DECISIONS.md`. Implementation order, when this phase starts (after the importer and the Phase 1 workspace, per D-021): adapter interface, `fake` provider and `ai_operations` → configuration, secrets and redaction → `anthropic` and `openai` adapters → error mapping and retries → consent and settings UI → context assembly and citations → usage page.
 
 ## 14. Known limitations
 - Model output varies between runs; records make runs inspectable, not repeatable.
 - Prompt-injection defences reduce risk but cannot remove it. Results built from untrusted sources are always shown with their sources so the user can check.
 - Cost estimates can drift from real invoices (price changes, rounding, provider-specific discounts).
-- Small local models may not follow structured schemas reliably; `prompt_only` validation will reject more of their output.
+- Local models are not supported until a local adapter is approved (A2). When added, small local models may not follow structured schemas reliably, and `prompt_only` validation will reject more of their output.

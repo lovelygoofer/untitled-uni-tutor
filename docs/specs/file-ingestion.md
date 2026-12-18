@@ -1,9 +1,9 @@
 # Specification: File Ingestion, Parsing and OCR
 
-**Issue:** #6 · **Parent:** #4 · **Status:** Proposed (revision 2), awaiting owner decisions
+**Issue:** #6 · **Parent:** #4 · **Status:** Approved at specification level (D-014 in `docs/DECISIONS.md`); not yet implemented
 **Depends on:** application framework (#13), course importer (#5) · **Feeds:** AI summaries and Q&A (#7), grading (#8)
 
-This document turns issue #6 into an implementable design. Section 11 lists the decisions the owner needs to make.
+This document turns issue #6 into an implementable design. The owner answered the decisions in section 11 on PR #26 (recorded as D-014). Approval is at specification level only: it does not authorize implementing optional or deferred parts early.
 
 > **Revision 2** addresses the owner review of #15: a file store contract shared with the importer (§4.1); deletion and retention, including reference-aware cleanup (§4.2); a precise active-extraction rule (§4.3); separate confidence and completeness, with raw engine values (§6); "process separation" instead of "isolation", with honest limits (§8); and limits enforced before expensive work (§5, §7).
 
@@ -204,7 +204,15 @@ class Parser(Protocol):
 | Images | Decoding pixels | Width × height ≤ 40 megapixels from the header; Pillow's `DecompressionBombError` is turned into a refusal, never just a warning |
 | Text, code, captions | Building blocks | Size limit above; lines over 100,000 characters are truncated with a warning |
 
-**PyMuPDF vs pypdfium2 (decision F2):** `docs/ARCHITECTURE.md` currently lists PyMuPDF. PyMuPDF is licensed **AGPL-3.0** (or commercially), and that obligation applies if the project is ever distributed. `pypdfium2` gives the text, positions and page rendering we need under BSD/Apache. The repository has no LICENSE file yet, so the owner should choose deliberately. The recommendation is pypdfium2.
+**PyMuPDF vs pypdfium2 (decision F2):** `docs/ARCHITECTURE.md` currently lists PyMuPDF. PyMuPDF is licensed **AGPL-3.0** (or commercially), and that obligation applies if the project is ever distributed. `pypdfium2` gives the text, positions and page rendering we need under BSD/Apache. The repository has no LICENSE file yet, so the owner should choose deliberately. The owner chose pypdfium2 (F2), on condition that the bundled binaries are audited too, not just the Python wrapper.
+
+**Licence audit of pypdfium2 and its bundled PDFium** (first pass, 2026-12-18, on the `pypdfium2-5.15.2-py3-none-win_amd64` wheel; not legal advice):
+- The wheel contains one native library, `pypdfium2_raw/pdfium.dll` (PDFium build 159.0.8149, built from source by the pypdfium2 project). It imports only Windows system DLLs (`KERNEL32`, `USER32`, `GDI32`, `ADVAPI32`), so no compiler runtime (such as libgcc) is bundled on Windows.
+- pypdfium2 itself is Apache-2.0 / BSD-3-Clause; its documentation and examples are CC-BY-4.0. PDFium is BSD-3-Clause.
+- Third-party components shipped inside the binary, with their licence texts in the wheel's `BUILD_LICENSES/`: FreeType (FreeType Project License, the non-copyleft option of its dual licence), HarfBuzz, Little CMS, fast_float, simdutf (MIT-style), ICU (Unicode licence), libjpeg-turbo (IJG + BSD), OpenJPEG (BSD-2), libpng, libtiff, zlib, Abseil and Highway (Apache-2.0), Dragonbox (Apache-2.0 with LLVM exception, or Boost), and Anti-Grain Geometry 2.3 (permissive notice). All permissive; none is copyleft.
+- Copyleft appears only in builds this project would not use on Windows: the musl-Linux wheels link libgcc/libstdc++ (GPL with the GCC runtime exception). The V8/XFA licences in the folder belong to optional builds that are not in this wheel.
+- **Obligation:** if the application is ever distributed with pypdfium2 bundled (for example a packaged installer), all of these notices must be shipped with it (`THIRD_PARTY_NOTICES`). Using it from `pip` in a local checkout creates no extra obligation.
+- **Re-check** whenever the pinned pypdfium2 version changes, and on each platform wheel actually used, because PDFium's dependencies change over time (the pypdfium2 maintainers say the same).
 
 ## 8. Running parsers safely
 - **Process separation, not a sandbox.** Parsing runs in a **separate worker process** (`multiprocessing` with the `spawn` start method, which works the same on Windows) with a time limit (120 s per file, configurable). This **contains crashes, hangs and memory blow-ups** so they cannot take down the API: the process is killed on timeout and the extraction is marked `failed` with the reason `timeout`.
@@ -238,22 +246,22 @@ class Parser(Protocol):
 | `PUT` | `/api/files/{id}/pinned-extraction` | Pin or unpin |
 | `GET` | `/api/search?q=&course_id=` | Full-text search over active extractions |
 
-## 11. Decisions for the owner
-Nothing here is decided until the owner confirms it. After that, the decisions go into `docs/DECISIONS.md`.
+## 11. Decisions
+Answered by the owner on PR #26 and recorded as D-014 in `docs/DECISIONS.md`.
 
 | # | Decision | Recommendation | Owner decision |
 |---|---|---|---|
-| F1 | Formats in the first release (open question 1) | Tier 1 in section 3 (PDF text, TXT, Markdown, code, captions). DOCX and OCR in tier 2. | Pending |
-| F2 | PDF library | `pypdfium2` instead of the AGPL-licensed PyMuPDF. Update `docs/ARCHITECTURE.md`. | Pending |
-| F3 | Default local OCR engine (open question 2) | None enabled by default. RapidOCR as the optional local engine. Vision through #7 with per-file consent. | Pending |
-| F4 | How tables, equations, handwriting and code are represented (open question 3) | The block schema in section 4. Math as LaTeX only from vision or manual input, always labelled with its source. | Pending |
-| F5 | Search index (open question 4) | SQLite FTS5 now. Semantic search deferred to #7. | Pending |
-| F6 | Shared file store | Yes: a content-addressed store owned by `FileStore` (§4.1), used by the importer, submissions and uploads. The importer spec (revision 2) already uses it. | Pending |
-| F7 | Running parsers | Process separation with time, page, pixel and size limits and the containment measures in §8. Explicitly not a sandbox. | Pending |
-| F8 | Deletion and retention | Trash, then explicit permanent deletion; reference-aware blob cleanup; academic records tombstoned rather than cascaded away (§4.2). | Pending |
-| F9 | Active extraction | The rule in §4.3. A worse reprocessing result never replaces a successful one. | Pending |
+| F1 | Formats in the first release (open question 1) | Tier 1 in section 3 (PDF text, TXT, Markdown, code, captions). DOCX and OCR in tier 2. | **Accepted.** |
+| F2 | PDF library | `pypdfium2` instead of the AGPL-licensed PyMuPDF. Update `docs/ARCHITECTURE.md`. | **Accepted, with a condition:** also audit the licensing of the pypdfium2 package and its bundled PDFium binaries, not just the Python wrapper (first audit in §7). |
+| F3 | Default local OCR engine (open question 2) | None enabled by default. RapidOCR as the optional local engine. Vision through #7 with per-file consent. | **Accepted.** |
+| F4 | How tables, equations, handwriting and code are represented (open question 3) | The block schema in section 4. Math as LaTeX only from vision or manual input, always labelled with its source. | **Accepted.** |
+| F5 | Search index (open question 4) | SQLite FTS5 now. Semantic search deferred to #7. | **Accepted.** |
+| F6 | Shared file store | Yes: a content-addressed store owned by `FileStore` (§4.1), used by the importer, submissions and uploads. The importer spec (revision 2) already uses it. | **Accepted.** |
+| F7 | Running parsers | Process separation with time, page, pixel and size limits and the containment measures in §8. Explicitly not a sandbox. | **Accepted.** |
+| F8 | Deletion and retention | Trash, then explicit permanent deletion; reference-aware blob cleanup; academic records tombstoned rather than cascaded away (§4.2). | **Accepted.** Originals stay immutable and extraction provenance is preserved. |
+| F9 | Active extraction | The rule in §4.3. A worse reprocessing result never replaces a successful one. | **Accepted.** |
 
-After approval, record F1–F9 in `docs/DECISIONS.md` (and update `ARCHITECTURE.md` for F2), then implement: `FileStore`, `stored_files`, `file_references` and intake → PDF/text/code/caption parsers and blocks → extraction jobs and API → file view in the UI → FTS search → DOCX → OCR adapter.
+`ARCHITECTURE.md` now lists pypdfium2 (F2). Implementation order (first in the overall order, per D-021): `FileStore`, `stored_files`, `file_references` and intake → PDF/text/code/caption parsers and blocks → extraction jobs and API → file view in the UI → FTS search → DOCX → OCR adapter.
 
 ## 12. Testing
 Fixtures are generated in the tests; no copyrighted course files are committed:

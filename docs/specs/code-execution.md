@@ -1,9 +1,9 @@
 # Specification: Isolated Code Execution for Programming Assignments
 
-**Issue:** #10 · **Parent:** #4 · **Status:** Proposed, awaiting owner decisions and a feasibility spike
+**Issue:** #10 · **Parent:** #4 · **Status:** Approved at specification level (D-018 in `docs/DECISIONS.md`); deferred, and gated on the feasibility spike in §9
 **Depends on:** file ingestion (#6) for submission files, grading (#8) for assignment definitions · **Feeds:** grading (#8) as evidence only
 
-This document turns issue #10 into a design and a threat model. **No code-execution feature may be implemented until the owner approves this specification** (issue requirement), and the recommended runner must first pass the spike in §9 on the owner's Windows machine. Section 11 lists the decisions. Every decision is **pending** until the owner confirms it.
+This document turns issue #10 into a design and a threat model. **No code-execution feature may be implemented until the owner approves this specification** (issue requirement), and the recommended runner must first pass the spike in §9 on the owner's Windows machine. The owner answered the decisions in section 11 on PR #26 (recorded as D-018). Approval is at specification level only: it does not authorize implementing optional or deferred parts early. The choice of runtime is **not** made yet: it is made only after the spike passes.
 
 This is ROADMAP Phase 5 work. The first course (18.01SC) has no programming assignments, so nothing here blocks earlier phases.
 
@@ -63,7 +63,7 @@ Answers open question 2. The owner's machine runs Windows. These are the realist
 | **D. Remote sandbox service** | The provider's isolation | Account and API key | Many | Provider-dependent | Provider-dependent | Possible later (open question 3), but it sends code off the machine, needs consent like #7 §6, and adds cost. Not for the first release. |
 | **E. Plain subprocess with OS limits** | None worth the name on Windows (Job Objects limit resources but not file or network access) | Nothing | Any installed | No | Partial | **Rejected.** This is "direct host execution" with extra steps. |
 
-**Recommendation:** start with **Option A for Python**, behind the `Runner` interface; add **Option B** only when a course needs another language, and treat it as optional (the app detects whether Docker/Podman is installed and explains what is missing).
+**Decision (X2):** Option A is the candidate to test in the spike, not a commitment. If the spike shows it cannot enforce the required isolation and limits on the owner's Windows machine, it is not used, and code execution **never falls back to Option E or any other ordinary host subprocess**. If it passes, start with **Option A for Python**, behind the `Runner` interface; add **Option B** only when a course needs another language, and treat it as optional (the app detects whether Docker/Podman is installed and explains what is missing).
 
 ### 4.1 Option A in detail
 - **Runtime:** a pinned CPython-for-WASI binary (`python.wasm` plus its standard library), identified by SHA-256, stored under `data/runtimes/` and verified before every run. It is downloaded once from a URL listed in configuration and checked against the pinned hash, or built in CI and attached to a release. A mismatched hash refuses to run.
@@ -122,7 +122,9 @@ A short, separate PR with a throwaway script, run by the owner on their Windows 
 5. cannot spawn a process;
 6. cleans up the workspace after success, failure and timeout;
 7. starts a run in an acceptable time (target under 2 seconds).
-If any of these fails on Windows, the owner decides between Option B, deferring code execution, or a remote sandbox.
+If any of these fails on Windows, the owner decides between Option B, deferring code execution, or a remote sandbox. Running code as an ordinary host subprocess is never an option. The spike also measures the default limits (X6) against the actual runtime.
+
+**Fail closed (X6):** the limits in §5 are provisional defaults until tested. At run time, if the runner cannot confirm that every configured limit (memory, CPU/wall clock, output, files, disk, no network) is in force, the run is refused with `infrastructure_error` and nothing executes.
 
 ## 10. Testing (once implemented)
 Negative tests (acceptance criterion), each run against every available runner:
@@ -136,19 +138,19 @@ Negative tests (acceptance criterion), each run against every available runner:
 - **Reproducibility:** the same submission, runtime and specification give the same per-test outcomes.
 - **Responsiveness:** `GET /api/health` answers quickly while a run is maxing out its limits.
 
-## 11. Decisions for the owner
+## 11. Decisions
 | # | Decision | Recommendation | Owner decision |
 |---|---|---|---|
-| X1 | First language (open question 1) | Python, standard library only. | Pending |
-| X2 | Isolation technology on Windows (open question 2) | WebAssembly (Wasmtime + CPython for WASI) first, subject to the spike in §9. A hardened container runner (Docker/Podman on WSL 2, gVisor where available) later, as an optional extra for other languages. Windows Sandbox and plain subprocesses rejected. | Pending |
-| X3 | Local or remote (open question 3) | Local only for now. A remote sandbox only with explicit consent and a separate decision. | Pending |
-| X4 | Runtime and dependency updates (open question 4) | Hash-pinned manifest changed through PRs; old runtimes kept for reproducibility; packages vendored at build time from a hashed lock file, never installed at run time. | Pending |
-| X5 | Network access | Always off in the first release, with no setting to turn it on. | Pending |
-| X6 | Default limits | 10 s wall clock, 256 MB memory, 64 KB output per stream, 200 files, 50 MB disk; global maxima in settings cap what assignments can request. | Pending |
-| X7 | Role in grading | Evidence only; never a score by itself; the evaluation records which run it used. | Pending |
-| X8 | Timing | Phase 5. Run the spike only when a course with programming assignments is chosen. | Pending |
+| X1 | First language (open question 1) | Python, standard library only. | **Accepted.** |
+| X2 | Isolation technology on Windows (open question 2) | WebAssembly (Wasmtime + CPython for WASI) first, subject to the spike in §9. A hardened container runner (Docker/Podman on WSL 2, gVisor where available) later, as an optional extra for other languages. Windows Sandbox and plain subprocesses rejected. | **Accepted as a feasibility spike, not a commitment:** verify on the owner's Windows machine that the runtime works and enforces the required isolation and limits before choosing it. If it cannot, never fall back to ordinary host subprocess execution. |
+| X3 | Local or remote (open question 3) | Local only for now. A remote sandbox only with explicit consent and a separate decision. | **Accepted.** |
+| X4 | Runtime and dependency updates (open question 4) | Hash-pinned manifest changed through PRs; old runtimes kept for reproducibility; packages vendored at build time from a hashed lock file, never installed at run time. | **Accepted.** |
+| X5 | Network access | Always off in the first release, with no setting to turn it on. | **Accepted.** |
+| X6 | Default limits | 10 s wall clock, 256 MB memory, 64 KB output per stream, 200 files, 50 MB disk; global maxima in settings cap what assignments can request. | **Accepted as provisional defaults:** test them against the actual runtime, enforce hard limits, and fail closed if a limit cannot be enforced. |
+| X7 | Role in grading | Evidence only; never a score by itself; the evaluation records which run it used. | **Accepted.** |
+| X8 | Timing | Phase 5. Run the spike only when a course with programming assignments is chosen. | **Accepted.** |
 
-After approval and a passing spike, record X1–X8 in `docs/DECISIONS.md`, then implement: runner interface and fake runner → validation and workspace handling → Option A runner → negative test suite → `code_runs` and UI → grading integration.
+Recorded as D-018. Only after a passing spike, implement: runner interface and fake runner → validation and workspace handling → Option A runner → negative test suite → `code_runs` and UI → grading integration.
 
 ## 12. Known limitations
 - Option A cannot run code that needs threads, subprocesses, sockets or native extensions.

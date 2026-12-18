@@ -16,11 +16,11 @@ Avoid premature microservices and multiple autonomous agents.
 - Frontend: Next.js, React, TypeScript, Tailwind CSS
 - Backend: Python + FastAPI
 - Persistence: SQLite + SQLAlchemy; Alembic migrations
-- Files: application-managed local directory
-- PDF: PyMuPDF
+- Files: content-addressed `FileStore` in an application-managed local directory, shared by importer, uploads and submissions (D-014, F6)
+- PDF: pypdfium2 (permissive licence; PyMuPDF rejected because it is AGPL-3.0; D-014, F2)
 - DOCX: maintained DOCX parser
-- Images: OCR/vision adapter selected after feasibility test
-- AI: provider adapter interface with per-task configuration
+- Images: OCR adapter; none enabled by default, RapidOCR optional, vision through the AI layer with per-file consent (D-014, F3)
+- AI: provider adapter interface with per-task configuration; official Anthropic and OpenAI SDKs plus a fake provider first (D-016)
 - Backend tests: pytest
 
 Validate current package versions during setup and pin dependencies.

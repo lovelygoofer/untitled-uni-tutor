@@ -18,12 +18,10 @@ Read `docs/SPEC.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and `docs/DECISI
 10. Add tests for parsing, persistence, file handling, exports, and grading.
 11. Prefer small, reviewable changes and update documentation when behavior changes.
 
-## Coordination roles
-- Architect/coordinator: requirements, decisions, acceptance criteria, integration.
-- Codex: primary implementation and repository-level changes.
-- Claude Code: independent review, debugging, implementation assistance.
-- Google AI Studio: prompt/model experiments and evaluation-quality tests.
-Roles are conventions, not exclusive permissions. Coordinate through repository documentation rather than assumed chat memory.
+## Working with multiple agents
+- The repository owner sets requirements, makes decisions, and integrates work.
+- No specific AI tool or agent has a fixed role. Whichever agent is available may implement, review, debug, or experiment.
+- Assume a different agent may pick up the work next, with no memory of earlier chats. Record context, decisions, and open questions in the repository (`docs/`, PR descriptions), not in chat history.
 
 ## Git workflow
 - Use feature branches and focused pull requests.

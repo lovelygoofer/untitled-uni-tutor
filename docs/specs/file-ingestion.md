@@ -1,7 +1,7 @@
 # Specification: File Ingestion, Parsing and OCR
 
 **Issue:** #6 · **Parent:** #4 · **Status:** Proposed (revision 2), awaiting owner decisions
-**Depends on:** application framework (#13), course importer (proposed in #14) · **Feeds:** AI summaries and Q&A (#7), grading (#8)
+**Depends on:** application framework (#13), course importer (#5) · **Feeds:** AI summaries and Q&A (#7), grading (#8)
 
 This document turns issue #6 into an implementable design. Section 11 lists the decisions the owner needs to make.
 
@@ -42,7 +42,7 @@ The file itself lives in a content-addressed store: `data/storage/blobs/<sha256[
 
 **References to files:** `resources.file_id` (course materials, #5), `submission_files.file_id` (#8) and `user_uploads.file_id` (other user material). Each reference keeps its own `original_filename`, `declared_mime` and context. **The same bytes are stored once while every course or submission association stays separate** (#6 architecture note).
 
-> This replaces the per-resource folder layout proposed in the importer spec (#14, section 6). If both specs are approved, the importer writes through this store. The difference matters only for implementation order, not for importer behavior.
+> This replaces the per-resource folder layout proposed in the first revision of the importer spec (#5, section 6). If both specs are approved, the importer writes through this store. The difference matters only for implementation order, not for importer behavior.
 
 **`extractions`**: one row per extraction attempt. Reprocessing never removes earlier rows; they are removed only when the file itself is purged (§4.2).
 `id`, `file_id`, `parser` (e.g. `pdf-native`, `vtt`, `ocr-rapidocr`, `manual`), `parser_version`, `method` (`native`/`ocr`/`vision`/`manual`), `status`, `page_count`, `pages_with_text`, `char_count`, `completeness` (see §6), `recognition_confidence_raw` and `recognition_confidence_source` (see §6), `warnings_json`, `settings_json` (e.g. OCR language, engine options), `external_processing_json` (provider, model and a record of consent, when anything left the machine), `based_on_extraction_id` (for manual corrections), `created_at`, `finished_at`.
@@ -95,7 +95,7 @@ class FileStore:
     def collect_garbage(self) -> GcReport: ...  # §4.2
 ```
 
-References are recorded in **`file_references`** (`file_id`, `owner_type`, `owner_id`, `created_at`), so cleanup can see every live use of a blob regardless of which feature created it. The importer spec (#14, revision 2) uses this interface for all its storage.
+References are recorded in **`file_references`** (`file_id`, `owner_type`, `owner_id`, `created_at`), so cleanup can see every live use of a blob regardless of which feature created it. The importer spec (#5, revision 2) uses this interface for all its storage.
 
 ### 4.2 Deletion and retention
 Users must be able to remove their material and know what happens to it. Deletion is always an explicit user action, in two steps:
@@ -106,7 +106,7 @@ Users must be able to remove their material and know what happens to it. Deletio
 | **Delete permanently** (from the trash, or "Empty trash") | Its reference rows are removed. Any blob no longer referenced by anything is deleted with all its extractions and blocks. | No |
 
 - **Reference-aware cleanup:** a blob is deleted only when it has **no remaining references**, checked inside the same transaction that removes the last reference. Identical files used by two courses survive deleting one of them.
-- **Academic records** (evaluations, reviews, the audit log; grading spec #16) are not removed by database cascades. Foreign keys from these records use `RESTRICT`, so deleting rows by accident fails loudly. Permanent deletion of a submission goes through one service function. It removes the submission's files and extractions, and replaces its evaluations' content (rationales, evidence quotes, feedback) with a **tombstone** that keeps only the assignment, date, basis labels and score or verdict summary, plus "content deleted by user on <date>". The audit log records the deletion without content.
+- **Academic records** (evaluations, reviews, the audit log; grading spec #8) are not removed by database cascades. Foreign keys from these records use `RESTRICT`, so deleting rows by accident fails loudly. Permanent deletion of a submission goes through one service function. It removes the submission's files and extractions, and replaces its evaluations' content (rationales, evidence quotes, feedback) with a **tombstone** that keeps only the assignment, date, basis labels and score or verdict summary, plus "content deleted by user on <date>". The audit log records the deletion without content.
 - **What is never kept silently:** after permanent deletion, no copy of the uploaded bytes or extracted text remains in the database or in `data/storage/`. The Trash page says exactly what will be kept as a tombstone.
 - **Retention otherwise:** while a file is not deleted, all its extractions are kept. A user can delete individual old extractions of a file, except the active or pinned one and any extraction an evaluation or summary refers to (the UI explains why it can't be deleted).
 - **Garbage collection** also runs at startup to remove blobs left by an interrupted write (temporary files) or with zero references after a crash.
@@ -217,7 +217,7 @@ class Parser(Protocol):
   - **No network, best effort:** before parsing, the worker replaces Python's socket creation with a function that raises an error. This stops accidental network use by Python code, but native code inside a library could bypass it. None of the chosen parsers use the network.
   - **Limits:** time, page, pixel and size limits as above. Memory is not capped on Windows (no portable mechanism); the page and pixel limits are the practical bound there. On Linux and macOS an address-space limit (`RLIMIT_AS`, default 2 GB) is also set.
 - **Resource limits:** at most 1,000 PDF pages per file, 200 pages sent to OCR per run, and the image pixel cap above. Memory limits are not enforced on Windows, so the page and pixel caps are the real protection there.
-- **Jobs:** extraction jobs use the same in-process job worker as the importer (#14, decision D3), with job state in SQLite. Imports queue extraction for downloaded resources automatically. A submission's extraction starts as soon as it is uploaded.
+- **Jobs:** extraction jobs use the same in-process job worker as the importer (#5, decision D3), with job state in SQLite. Imports queue extraction for downloaded resources automatically. A submission's extraction starts as soon as it is uploaded.
 - **No content in logs:** logs include file IDs, sizes, types and errors, never document text.
 - **Patched dependencies:** pinned versions, plus `pip-audit` in the development checks.
 
@@ -241,17 +241,17 @@ class Parser(Protocol):
 ## 11. Decisions for the owner
 Nothing here is decided until the owner confirms it. After that, the decisions go into `docs/DECISIONS.md`.
 
-| # | Decision | Recommendation |
-|---|---|---|
-| F1 | Formats in the first release (open question 1) | Tier 1 in section 3 (PDF text, TXT, Markdown, code, captions). DOCX and OCR in tier 2. |
-| F2 | PDF library | `pypdfium2` instead of the AGPL-licensed PyMuPDF. Update `docs/ARCHITECTURE.md`. |
-| F3 | Default local OCR engine (open question 2) | None enabled by default. RapidOCR as the optional local engine. Vision through #7 with per-file consent. |
-| F4 | How tables, equations, handwriting and code are represented (open question 3) | The block schema in section 4. Math as LaTeX only from vision or manual input, always labelled with its source. |
-| F5 | Search index (open question 4) | SQLite FTS5 now. Semantic search deferred to #7. |
-| F6 | Shared file store | Yes: a content-addressed store owned by `FileStore` (§4.1), used by the importer, submissions and uploads. The importer spec (revision 2) already uses it. |
-| F7 | Running parsers | Process separation with time, page, pixel and size limits and the containment measures in §8. Explicitly not a sandbox. |
-| F8 | Deletion and retention | Trash, then explicit permanent deletion; reference-aware blob cleanup; academic records tombstoned rather than cascaded away (§4.2). |
-| F9 | Active extraction | The rule in §4.3. A worse reprocessing result never replaces a successful one. |
+| # | Decision | Recommendation | Owner decision |
+|---|---|---|---|
+| F1 | Formats in the first release (open question 1) | Tier 1 in section 3 (PDF text, TXT, Markdown, code, captions). DOCX and OCR in tier 2. | Pending |
+| F2 | PDF library | `pypdfium2` instead of the AGPL-licensed PyMuPDF. Update `docs/ARCHITECTURE.md`. | Pending |
+| F3 | Default local OCR engine (open question 2) | None enabled by default. RapidOCR as the optional local engine. Vision through #7 with per-file consent. | Pending |
+| F4 | How tables, equations, handwriting and code are represented (open question 3) | The block schema in section 4. Math as LaTeX only from vision or manual input, always labelled with its source. | Pending |
+| F5 | Search index (open question 4) | SQLite FTS5 now. Semantic search deferred to #7. | Pending |
+| F6 | Shared file store | Yes: a content-addressed store owned by `FileStore` (§4.1), used by the importer, submissions and uploads. The importer spec (revision 2) already uses it. | Pending |
+| F7 | Running parsers | Process separation with time, page, pixel and size limits and the containment measures in §8. Explicitly not a sandbox. | Pending |
+| F8 | Deletion and retention | Trash, then explicit permanent deletion; reference-aware blob cleanup; academic records tombstoned rather than cascaded away (§4.2). | Pending |
+| F9 | Active extraction | The rule in §4.3. A worse reprocessing result never replaces a successful one. | Pending |
 
 After approval, record F1–F9 in `docs/DECISIONS.md` (and update `ARCHITECTURE.md` for F2), then implement: `FileStore`, `stored_files`, `file_references` and intake → PDF/text/code/caption parsers and blocks → extraction jobs and API → file view in the UI → FTS search → DOCX → OCR adapter.
 

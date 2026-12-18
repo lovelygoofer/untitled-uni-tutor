@@ -65,22 +65,31 @@ SQLite stores normalized entities; filesystem stores source files, uploads, gene
 ## 9. Security and reliability
 Keep keys server-side; validate file type/size/path; generate storage filenames; prevent path traversal; treat documents/HTML/OCR as untrusted; never execute uploaded code on host; design isolated runner with threat model/resource limits; use polite OCW request rates/timeouts; atomic file writes and DB transactions; make imports idempotent where practical.
 
-## 10. Initial repository layout
+## 10. Repository layout
 ```
 /
 ├── AGENTS.md
 ├── README.md
 ├── .gitignore
-├── .env.example
-├── docs/
-│   ├── SPEC.md
-│   ├── ARCHITECTURE.md
-│   ├── ROADMAP.md
-│   └── DECISIONS.md
+├── .env.example          backend configuration template
+├── docs/                 SPEC, ARCHITECTURE, ROADMAP, DECISIONS, API
 ├── database/
-│   └── schema.sql
-├── frontend/
+│   └── schema.sql        logical schema reference
 ├── backend/
-└── tests/
+│   ├── app/
+│   │   ├── api/          routes (thin; call services)
+│   │   ├── core/         configuration, error handling
+│   │   ├── db/           engine, sessions, base model, column types
+│   │   ├── models/       SQLAlchemy models
+│   │   ├── schemas/      Pydantic models
+│   │   ├── services/     application logic
+│   │   └── main.py
+│   ├── alembic/          migrations (source of truth for the real schema)
+│   └── tests/
+├── frontend/
+│   ├── app/              routes and layout
+│   ├── components/
+│   └── lib/              API client, hooks, configuration
+└── data/                 local database and files (git-ignored)
 ```
-Update documentation if implementation requires a different layout.
+Tests live next to the code they test (`backend/tests/`; frontend checks run through `npm run check`) instead of a root `tests/` folder, so each side can be installed and checked on its own. The backend modules listed in section 3 become sub-packages of `models/`, `schemas/`, `services/` and `api/routes/` as they are implemented.

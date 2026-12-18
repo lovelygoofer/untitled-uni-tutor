@@ -1,0 +1,74 @@
+"""Application configuration loaded from environment variables.
+
+Values come from (highest priority first):
+1. Real environment variables, e.g. ``APP_DATABASE_URL``.
+2. The ``.env`` file in the repository root (copy ``.env.example`` to create it).
+3. The defaults below.
+
+Relative paths (in ``APP_DATABASE_URL`` and ``APP_STORAGE_DIR``) are resolved
+against the repository root, so the backend finds the same ``data/`` folder no
+matter which directory you start it from.
+"""
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
+
+APP_NAME = "Untitled Uni Tutor"
+APP_VERSION = "0.1.0"
+
+# backend/app/core/config.py -> parents[3] is the repository root.
+REPO_ROOT = Path(__file__).resolve().parents[3]
+BACKEND_DIR = REPO_ROOT / "backend"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=REPO_ROOT / ".env",
+        env_file_encoding="utf-8",
+        env_prefix="APP_",
+        extra="ignore",
+    )
+
+    env: Literal["development", "test", "production"] = "development"
+    database_url: str = "sqlite:///./data/app.db"
+    storage_dir: Path = Path("./data/storage")
+    # Comma-separated list of browser origins allowed to call the API.
+    cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+
+    @field_validator("database_url")
+    @classmethod
+    def _require_sqlite(cls, value: str) -> str:
+        if not make_url(value).drivername.startswith("sqlite"):
+            raise ValueError("APP_DATABASE_URL must be a SQLite URL, e.g. sqlite:///./data/app.db")
+        return value
+
+    @property
+    def resolved_database_url(self) -> str:
+        """The database URL with any relative file path made absolute."""
+        url = make_url(self.database_url)
+        database = url.database
+        if not database or database == ":memory:" or Path(database).is_absolute():
+            return url.render_as_string(hide_password=False)
+        absolute = (REPO_ROOT / database).resolve()
+        return url.set(database=str(absolute)).render_as_string(hide_password=False)
+
+    @property
+    def resolved_storage_dir(self) -> Path:
+        if self.storage_dir.is_absolute():
+            return self.storage_dir
+        return (REPO_ROOT / self.storage_dir).resolve()
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Return the settings, read once and reused for the app's lifetime."""
+    return Settings()

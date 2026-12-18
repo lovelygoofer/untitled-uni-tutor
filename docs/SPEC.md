@@ -22,7 +22,7 @@ A personal, local-first academic portal that turns individually selected MIT OCW
 | AI | Provider-independent; configurable provider/model per task |
 | Storage | SQLite + local filesystem |
 | Portability | CSV import/export for tabular records; JSON backup/restore for full-fidelity metadata |
-| First test course | Undecided |
+| First test course | MIT 18.01SC — Single Variable Calculus (D-011) |
 
 ## 3. Goals
 1. Search for an OCW course by code, name, or URL.
@@ -109,4 +109,4 @@ Local-first; internet needed for OCW and remote AI APIs. Safe migrations and per
 - Failures are reported without corrupting data.
 - Basic automated tests pass.
 
-First test course remains undecided; choose a well-structured course after importer feasibility is inspected.
+First test course: MIT 18.01SC — Single Variable Calculus (see D-011). Inspect importer feasibility against it without building course-specific behavior.

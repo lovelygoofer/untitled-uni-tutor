@@ -1,0 +1,23 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens. The palette is deliberately neutral (Tailwind "stone");
+ * colour is reserved for status information.
+ * System fonts are used so the app needs no internet connection to build.
+ */
+@theme {
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, Cambria, serif;
+  --font-mono: ui-monospace, "Cascadia Mono", "Segoe UI Mono", Menlo, Consolas, monospace;
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+  }
+
+  body {
+    @apply bg-stone-50 font-sans text-stone-900 antialiased;
+  }
+}

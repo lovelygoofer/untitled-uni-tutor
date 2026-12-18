@@ -13,6 +13,8 @@ export default function ProgressPage() {
         description="Completion, grades and records for your courses."
       />
       <EmptyState
+        framed
+        icon="progress"
         title="No academic records"
         description="Progress and grades are recorded once you start working through a course."
       />

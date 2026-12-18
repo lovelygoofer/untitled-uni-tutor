@@ -13,6 +13,8 @@ export default function CoursesPage() {
         description="Courses you have imported from MIT OpenCourseWare."
       />
       <EmptyState
+        framed
+        icon="courses"
         title="No courses imported"
         description="Course import is not available yet. Once it is, each imported course will have its own workspace here."
       />

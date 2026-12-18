@@ -13,6 +13,8 @@ export default function AssignmentsPage() {
         description="Problem sets and other coursework across your courses."
       />
       <EmptyState
+        framed
+        icon="assignments"
         title="No assignments"
         description="Assignments come from imported courses, so there is nothing to show yet."
       />

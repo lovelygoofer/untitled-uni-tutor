@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { Panel } from "@/components/ui/Panel";
 import { StatusIndicator, type StatusTone } from "@/components/ui/StatusIndicator";
 import type { HealthResponse } from "@/lib/api/health";
@@ -81,29 +82,40 @@ export function SystemStatus() {
   return (
     <Panel
       title="System status"
+      icon="server"
       headingId="system-status-heading"
       action={
         <Button onClick={retry} disabled={state.kind === "loading"}>
+          <Icon
+            name="refresh"
+            className={`size-3.5 ${state.kind === "loading" ? "animate-spin" : ""}`}
+          />
           {state.kind === "loading" ? "Checking…" : "Check again"}
         </Button>
       }
     >
-      <dl className="space-y-3" aria-live="polite" aria-busy={state.kind === "loading"}>
+      <dl
+        className="divide-y divide-stone-100"
+        aria-live="polite"
+        aria-busy={state.kind === "loading"}
+      >
         {rows.map((row) => (
-          <div key={row.label}>
-            <div className="flex items-baseline justify-between gap-4">
+          <div key={row.label} className="py-2.5 first:pt-0">
+            <div className="flex items-center justify-between gap-4">
               <dt className="text-sm text-stone-500">{row.label}</dt>
               <dd>
                 <StatusIndicator tone={row.tone} label={row.value} />
               </dd>
             </div>
             {row.note ? (
-              <p className="mt-1 text-xs break-words text-stone-500">{row.note}</p>
+              <p className="mt-1.5 text-xs leading-relaxed break-words text-stone-500">
+                {row.note}
+              </p>
             ) : null}
           </div>
         ))}
       </dl>
-      <p className="mt-4 border-t border-stone-100 pt-3 text-xs break-all text-stone-400">
+      <p className="mt-2 border-t border-stone-100 pt-3 font-mono text-[11px] break-all text-stone-400">
         {footer}
       </p>
     </Panel>

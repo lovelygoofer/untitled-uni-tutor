@@ -111,6 +111,19 @@ Open http://localhost:3000. The **System status** panel on the dashboard shows w
 ### macOS / Linux
 Same steps, with `python3 -m venv .venv`, `source .venv/bin/activate` and `cp` instead of `Copy-Item`.
 
+## Where your data lives
+
+By default the database and stored files are in `data/` inside your checkout (`data/app.db` and `data/storage/`). They are set by `APP_DATABASE_URL` and `APP_STORAGE_DIR` in `.env`; relative paths are resolved from the repository root.
+
+**More than one person on the same PC:** give each person their own Windows account. Either each account uses its own checkout, or each account points the two settings at a folder in its own profile, which Windows already keeps private to that account. For example, in that account's `.env`:
+
+```
+APP_DATABASE_URL=sqlite:///C:/Users/<you>/AppData/Local/UntitledUniTutor/app.db
+APP_STORAGE_DIR=C:/Users/<you>/AppData/Local/UntitledUniTutor/storage
+```
+
+Create the folder first (SQLite does not create missing folders), then run `alembic upgrade head` in that account. Never point two accounts at the same folder. The app has no logins or in-app profiles (D-019, U4); the Windows account is the boundary between people.
+
 ## Database migrations
 Run Alembic from the `backend` folder with the virtual environment active.
 

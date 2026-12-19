@@ -105,8 +105,9 @@ def test_ingest_and_open_round_trip(store, storage_root, session_factory):
     assert info.size_bytes == len(data)
     assert info.storage_relpath == f"blobs/{info.sha256[:2]}/{info.sha256[2:4]}/{info.sha256}"
     assert not Path(info.storage_relpath).is_absolute()
-    assert info.detected_kind == "unknown"
-    assert info.detected_mime is None
+    # Content sniffing (#30): the bytes start with %PDF-, whatever any name says.
+    assert info.detected_kind == "pdf"
+    assert info.detected_mime == "application/pdf"
     assert info.created_at.tzinfo is not None
     assert blob_path(storage_root, data).read_bytes() == data
 

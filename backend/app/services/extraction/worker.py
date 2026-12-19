@@ -14,7 +14,7 @@ so they cannot take down the API. Measures applied in the worker:
 * best-effort network block: Python socket creation raises (native code could bypass
   it; none of the chosen parsers use the network);
 * a fresh working directory per job, removed by the caller;
-* least data: the worker receives one read-only file path and the limits;
+* least data: the worker receives one read-only file path, the limits and hints;
   never database access, settings or keys.
 
 This module must stay light to import: the child process imports it on start.
@@ -37,6 +37,7 @@ from app.services.extraction.types import (
     W_TIMEOUT,
     W_WORKER_CRASHED,
     ExtractionLimits,
+    ParseHints,
     ParseOutput,
     failure,
 )
@@ -47,6 +48,7 @@ class WorkerJob:
     kind: str
     path: str
     limits: ExtractionLimits
+    hints: ParseHints
     memory_limit_mb: int
     work_dir: str
 
@@ -163,7 +165,7 @@ def run_parser(job: WorkerJob) -> ParseOutput:
     if parser is None:  # the service only sends kinds that have a parser
         return failure(FAILED, W_MALFORMED, "No parser for this kind.")
     try:
-        return parser.parse(Path(job.path), limits=job.limits)
+        return parser.parse(Path(job.path), limits=job.limits, hints=job.hints)
     except MemoryError:
         return failure(FAILED, W_WORKER_CRASHED, "The parser ran out of memory.")
     except RecursionError:

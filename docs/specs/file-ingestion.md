@@ -289,12 +289,15 @@ Answered by the owner on PR #26 and recorded as D-014 in `docs/DECISIONS.md`.
 **Implementation notes for #30 (pending owner answers to E1–E10 in `OPEN_QUESTIONS.md`; they add detail and do not change any decision):** `docs/EXTRACTION.md` describes what was built. Points where the code goes beyond the text above:
 - `extractions` has two extra columns: `metadata_json` (document metadata reported by the parser) and `fingerprint` (SHA-256 of parser, version and settings, used to reuse identical work unless reprocessing is forced).
 - `extractions.file_id` uses `ON DELETE CASCADE`, so purging a file removes its extractions and blocks as §4.2 says. Academic records that point at extractions will use `RESTRICT`.
-- #30 covers PDF, DOCX and importer HTML only. Text, Markdown, code and captions are detected at ingest and reported `unsupported` until a follow-up issue adds their parsers.
 - Warning codes added to the table in §4: `no_text_layer`, `macro_enabled`, `unrecognized_format`, `unsupported_format`, `timeout`, `worker_crashed`.
 - Parser job folders live under `APP_WORK_DIR` (default `data/tmp`, so `data/tmp/parse/<job>/` as in §8).
 - Content sniffing uses `filetype` plus the specific checks of §5. A password-protected Office file is detected as kind `docx` with MIME `application/x-encrypted-ooxml` and reported as `encrypted`.
 - Identical work is reused by fingerprint unless forced; `failed` results are retried (E3). `FileStore.local_path` gives the worker a path, internal only (E7).
 - §8's memory limit is `RLIMIT_AS` on Linux and a Job Object memory limit on Windows; macOS has none (E9).
+
+**Implementation notes for #37 (pending owner answers to T1–T2 in `OPEN_QUESTIONS.md`):**
+- `Parser.parse` takes a `hints` argument next to `limits` and `ocr`: plain / Markdown / code, and the language for code. It is chosen from the file's name, the only signal, since the bytes can't tell these formats apart. It is part of the extraction fingerprint.
+- Text lines longer than `APP_TEXT_MAX_LINE_CHARS` (default 100,000) are cut, with the warning `line_truncated` (status `partial`).
 
 `ARCHITECTURE.md` now lists pypdfium2 (F2). Implementation order (first in the overall order, per D-021): `FileStore`, `stored_files`, `file_references` and intake (issue #29) → tier-1 parsers and blocks: PDF, DOCX, HTML, text, code, captions (issue #30) → extraction jobs and API → file view in the UI → FTS search → OCR adapter.
 

@@ -1,15 +1,11 @@
-"""Tier-1 parsers and their registry (docs/specs/file-ingestion.md section 7).
-
-Issue #30 covers PDF, DOCX and importer HTML. Text, Markdown, code and captions are
-detected at ingest but have no parser yet (follow-up issue), so they are ``unsupported``.
-"""
+"""Tier-1 parsers and their registry (docs/specs/file-ingestion.md section 7)."""
 
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Protocol
 
-from app.services.extraction.types import ExtractionLimits, ParseOutput
+from app.services.extraction.types import ExtractionLimits, ParseHints, ParseOutput
 
 
 class Parser(Protocol):
@@ -22,6 +18,7 @@ class Parser(Protocol):
         path: Path,
         *,
         limits: ExtractionLimits,
+        hints: ParseHints,
         ocr: object | None = None,
     ) -> ParseOutput: ...
 
@@ -40,4 +37,12 @@ def get_parser(kind: str) -> Parser | None:
         from app.services.extraction.parsers.html import HtmlParser
 
         return HtmlParser()
+    if kind == "text":
+        from app.services.extraction.parsers.text import TextParser
+
+        return TextParser()
+    if kind == "captions":
+        from app.services.extraction.parsers.captions import CaptionsParser
+
+        return CaptionsParser()
     return None

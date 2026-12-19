@@ -69,6 +69,7 @@ class Settings(BaseSettings):
     html_max_bytes: int = Field(default=10 * MIB, gt=0, le=MAX_CONFIGURABLE_FILE_BYTES)
     html_max_elements: int = Field(default=200_000, gt=0, le=10_000_000)
     html_max_depth: int = Field(default=512, gt=0, le=10_000)
+    text_max_line_chars: int = Field(default=100_000, gt=0, le=10_000_000)
 
     # Comma-separated list of browser origins allowed to call the API.
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"

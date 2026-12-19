@@ -210,7 +210,23 @@ HTML_PAGE = """<!DOCTYPE html>
 </html>
 """
 
+MARKDOWN = """# Problem Set 1
+
+Solve the following problems.
+Show your work.
+
+## Part A
+
+- Compute the derivative.
+- Simplify the result.
+
+```python
+print("never executed")
+```
+"""
+
 PLAIN = "First paragraph line one.\nLine two.\n\nSecond paragraph.\n"
+CODE = "def area(r):\n    return 3.14159 * r * r\n\nprint(area(2))\n"
 VTT = """WEBVTT
 
 NOTE synthetic captions
@@ -220,6 +236,22 @@ NOTE synthetic captions
 
 00:00:05.500 --> 00:00:08.000
 Today we cover limits.
+"""
+SRT = """1
+00:00:01,000 --> 00:00:03,000
+Hello and welcome.
+
+2
+00:00:04,000 --> 00:00:06,500
+Let us begin.
+"""
+SRT_BAD_TIMESTAMP = """1
+00:00:01,000 --> 00:00:03,000
+Readable cue.
+
+2
+00:00:xx,000 --> 00:00:06,500
+Cue with a broken timestamp.
 """
 
 
@@ -248,8 +280,12 @@ def build() -> dict[str, bytes]:
         "encrypted.docx": make_encrypted_docx_stub(),
         "truncated.docx": make_docx()[:3000],
         "page.html": HTML_PAGE.encode("utf-8"),
+        "notes.md": MARKDOWN.encode("utf-8"),
         "plain.txt": PLAIN.encode("utf-8"),
+        "area.py": CODE.encode("utf-8"),
         "lecture.vtt": VTT.encode("utf-8"),
+        "lecture.srt": SRT.encode("utf-8"),
+        "bad-timestamp.srt": SRT_BAD_TIMESTAMP.encode("utf-8"),
     }
 
 

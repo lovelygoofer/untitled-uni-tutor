@@ -1,4 +1,4 @@
-"""Tier-1 extraction (#30): PDF, DOCX and importer HTML.
+"""Tier-1 extraction (#30): PDF, DOCX, HTML, text/Markdown/code and captions.
 
 All tests use a temporary database, storage folder and work folder. Most run the
 parser in-process (``isolation="inline"``) for speed; the worker-process path has its
@@ -30,7 +30,7 @@ from app.models import Extraction, ExtractionBlock
 from app.services.extraction import worker as worker_module
 from app.services.extraction.parsers.pdf import PdfParser, math_looks_unreliable
 from app.services.extraction.service import ExtractionService, sweep_parse_workspaces
-from app.services.extraction.types import ExtractionLimits
+from app.services.extraction.types import ExtractionLimits, ParseHints
 from app.services.extraction.worker import WorkerJob, run_in_worker
 from app.services.files import FileOwnerRef, FileStore, VerifyStatus
 from tests.conftest import assert_not_real_data
@@ -130,8 +130,10 @@ def count_rows(session_factory, model) -> int:
         ("truncated.docx", "docx"),
         ("macro.docx", "unknown"),
         ("page.html", "html"),
-        ("plain.txt", "text"),
+        ("notes.md", "text"),
+        ("area.py", "text"),
         ("lecture.vtt", "captions"),
+        ("lecture.srt", "captions"),
     ],
 )
 def test_ingest_detects_kind_from_content(store, add_file, fixture, kind):
@@ -370,15 +372,60 @@ def test_html_size_limit_is_checked_without_parsing(make_service, add_file):
     assert result.warnings[0]["details"]["limit"] == "html_max_bytes"
 
 
-# ------------------------------------------- formats without a parser in #30
+# --------------------------------------------------------- text, code, captions
 
 
-@pytest.mark.parametrize("fixture", ["plain.txt", "lecture.vtt"])
-def test_text_and_captions_have_no_parser_yet(service, add_file, fixture):
-    result = service.extract(add_file(fixture))
-    assert result.status == "unsupported"
-    assert result.parser == "intake"
-    assert codes(result) == ["unsupported_format"]
+def test_markdown_by_extension(service, add_file):
+    result = service.extract(add_file("notes.md"))
+    blocks = service.blocks(result.id)
+    assert result.settings["hints"]["text_format"] == "markdown"
+    assert [b.block_type for b in blocks] == [
+        "heading",
+        "paragraph",
+        "heading",
+        "list_item",
+        "list_item",
+        "code",
+    ]
+    assert blocks[-1].attrs == {"language": "python"}
+    assert blocks[1].location == {"line_start": 3, "line_end": 4}
+
+
+def test_plain_text(service, add_file):
+    result = service.extract(add_file("plain.txt"))
+    blocks = service.blocks(result.id)
+    assert [b.text for b in blocks] == ["First paragraph line one.\nLine two.", "Second paragraph."]
+
+
+def test_code_is_one_block_with_language(service, add_file):
+    result = service.extract(add_file("area.py"))
+    (block,) = service.blocks(result.id)
+    assert block.block_type == "code"
+    assert block.attrs == {"language": "python"}
+    assert block.location == {"line_start": 1, "line_end": 4}
+
+
+def test_long_lines_are_cut_with_a_warning(make_service, add_file):
+    result = make_service(text_max_line_chars=10).extract(add_file("plain.txt"))
+    assert result.status == "partial"
+    assert set(codes(result)) == {"line_truncated"}
+
+
+def test_webvtt_cues(service, add_file):
+    result = service.extract(add_file("lecture.vtt"))
+    blocks = service.blocks(result.id)
+    assert [b.block_type for b in blocks] == ["cue", "cue"]
+    assert blocks[0].text == "Welcome to the first lecture."
+    assert blocks[0].location == {"start_ms": 1000, "end_ms": 4000}
+    assert blocks[0].attrs == {"speaker": "Lecturer"}
+
+
+def test_srt_cues_and_broken_timestamps(service, add_file):
+    good = service.extract(add_file("lecture.srt"))
+    assert good.status == "succeeded" and good.metadata["cue_count"] == 2
+    bad = service.extract(add_file("bad-timestamp.srt"))
+    assert bad.status == "partial"
+    assert codes(bad) == ["unreadable_section"]
 
 
 # ----------------------------------------------------- unsupported and oversized
@@ -468,13 +515,13 @@ def test_force_creates_a_new_extraction(service, session_factory, add_file):
     assert texts(service, again.id) == texts(service, first.id)  # deterministic
 
 
-def test_changed_settings_create_a_new_extraction(make_service, add_file):
-    file_id = add_file("sample.pdf")
+def test_changed_settings_or_hints_create_a_new_extraction(make_service, add_file):
+    file_id = add_file("plain.txt")
     first = make_service().extract(file_id)
     other_limits = make_service(extraction_max_chars=1000).extract(file_id)
-    same_again = make_service().extract(file_id)
-    assert other_limits.id != first.id and other_limits.reused is False
-    assert same_again.id == first.id and same_again.reused is True
+    as_code = make_service().extract(file_id, source_name="plain.py")
+    assert len({first.id, other_limits.id, as_code.id}) == 3
+    assert as_code.settings["hints"] == {"text_format": "code", "language": "python"}
 
 
 def test_failed_extractions_are_retried(service, session_factory, add_file):
@@ -527,7 +574,8 @@ def test_parser_exceptions_become_failed_results(monkeypatch, tmp_path):
         raise ValueError("library bug")
 
     monkeypatch.setattr(PdfParser, "parse", explode)
-    job = WorkerJob("pdf", str(FIXTURES / "sample.pdf"), ExtractionLimits(), 2048, str(tmp_path))
+    job = WorkerJob("pdf", str(FIXTURES / "sample.pdf"), ExtractionLimits(), ParseHints(), 2048,
+                    str(tmp_path))  # fmt: skip
     output = worker_module.run_parser(job)
     assert output.status == "failed"
     assert output.warnings[0].details == {"error": "ValueError"}
@@ -575,7 +623,8 @@ def test_worker_memory_limit_stops_large_allocations():
 
 
 def test_worker_timeout_kills_the_parse(tmp_path):
-    job = WorkerJob("pdf", str(FIXTURES / "sample.pdf"), ExtractionLimits(), 2048, str(tmp_path))
+    job = WorkerJob("pdf", str(FIXTURES / "sample.pdf"), ExtractionLimits(), ParseHints(), 2048,
+                    str(tmp_path))  # fmt: skip
     started = time.monotonic()
     output = run_in_worker(job, timeout_seconds=0.001)
     assert output.status == "failed"

@@ -56,6 +56,21 @@ CREATE TABLE IF NOT EXISTS evaluation_items (
  detected_errors_json TEXT, uncertainty_notes TEXT
 );
 
+-- Shared FileStore (#29, migration 0002). resources.local_relative_path/mime_type/sha256
+-- and submissions.local_relative_path above are superseded by a file_id that points here
+-- (docs/specs/file-ingestion.md section 4); they change when those features are built.
+CREATE TABLE IF NOT EXISTS stored_files (
+ id TEXT PRIMARY KEY, sha256 TEXT NOT NULL UNIQUE CHECK (length(sha256) = 64),
+ size_bytes INTEGER NOT NULL CHECK (size_bytes >= 0), detected_mime TEXT,
+ detected_kind TEXT NOT NULL, storage_relpath TEXT NOT NULL, created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS file_references (
+ id TEXT PRIMARY KEY, file_id TEXT NOT NULL REFERENCES stored_files(id) ON DELETE RESTRICT,
+ owner_type TEXT NOT NULL, owner_id TEXT NOT NULL, original_filename TEXT, declared_mime TEXT,
+ created_at TEXT NOT NULL, UNIQUE (file_id, owner_type, owner_id)
+);
+
 CREATE TABLE IF NOT EXISTS audit_events (
  id TEXT PRIMARY KEY, event_type TEXT NOT NULL, entity_type TEXT, entity_id TEXT,
  event_data_json TEXT, created_at TEXT NOT NULL
@@ -67,3 +82,5 @@ CREATE INDEX IF NOT EXISTS idx_resources_course_type ON resources(course_id, res
 CREATE INDEX IF NOT EXISTS idx_submissions_assignment ON submissions(assignment_id, submitted_at);
 CREATE INDEX IF NOT EXISTS idx_evaluations_submission ON evaluations(submission_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_events(created_at);
+CREATE INDEX IF NOT EXISTS ix_file_references_file_id ON file_references(file_id);
+CREATE INDEX IF NOT EXISTS idx_file_references_owner ON file_references(owner_type, owner_id);

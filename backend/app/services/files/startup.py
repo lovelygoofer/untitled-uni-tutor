@@ -44,3 +44,17 @@ def collect_garbage_at_startup(settings: Settings) -> GcReport | None:
             len(report.unexpected_entries),
         )
     return report
+
+
+def sweep_parse_workspaces_at_startup(settings: Settings) -> int:
+    """Remove parser job folders left by a crash (spec section 8); never block startup."""
+    from app.services.extraction.service import sweep_parse_workspaces
+
+    try:
+        removed = sweep_parse_workspaces(settings)
+    except Exception:
+        logger.warning("Startup parser-workspace sweep failed; the app continues.", exc_info=True)
+        return 0
+    if removed:
+        logger.info("Startup sweep removed %d leftover parser workspaces.", removed)
+    return removed

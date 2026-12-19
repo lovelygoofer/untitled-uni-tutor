@@ -145,7 +145,10 @@ Backend (in `backend/`, virtual environment active):
 pytest
 ruff check .
 ruff format --check .
+python scripts/audit_dependencies.py
 ```
+
+The last command checks the document-parsing dependencies against their reviewed licence baseline (`docs/EXTRACTION.md`). GitHub Actions runs these backend checks on Linux and Windows for every pull request (`.github/workflows/ci.yml`).
 
 Frontend (in `frontend/`):
 

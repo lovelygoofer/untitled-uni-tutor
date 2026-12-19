@@ -18,7 +18,13 @@ def test_upgrade_creates_tables_and_downgrade_removes_them(database_url):
     config = make_alembic_config(database_url)
     engine = create_db_engine(database_url)
 
-    tables = {"audit_events", "stored_files", "file_references"}
+    tables = {
+        "audit_events",
+        "stored_files",
+        "file_references",
+        "extractions",
+        "extraction_blocks",
+    }
 
     command.upgrade(config, "head")
     assert tables <= set(inspect(engine).get_table_names())

@@ -1,0 +1,65 @@
+{
+  "_about": "Reviewed licence state of the document-extraction stack (decision F2). Checked by scripts/audit_dependencies.py; findings are explained in docs/EXTRACTION.md. Update only after a person has reviewed a difference.",
+  "packages": {
+    "pypdfium2": {
+      "version": "5.15.2",
+      "license": "BSD-3-Clause, Apache-2.0, dependency licenses",
+      "markers": {
+        "linux": [],
+        "win32": []
+      }
+    },
+    "python-docx": {
+      "version": "1.2.0",
+      "license": "MIT",
+      "markers": {
+        "linux": [],
+        "win32": []
+      }
+    },
+    "lxml": {
+      "version": "6.2.1",
+      "license": "BSD-3-Clause",
+      "markers": {
+        "linux": [
+          "libiconv"
+        ],
+        "win32": [
+          "libiconv"
+        ]
+      }
+    },
+    "typing-extensions": {
+      "version": "4.16.0",
+      "license": "PSF-2.0",
+      "markers": {
+        "linux": [],
+        "win32": []
+      }
+    },
+    "beautifulsoup4": {
+      "version": "4.15.0",
+      "license": "MIT License",
+      "markers": {
+        "linux": [],
+        "win32": []
+      }
+    },
+    "soupsieve": {
+      "version": "4.1.5",
+      "license": "MIT",
+      "markers": {
+        "linux": [],
+        "win32": []
+      }
+    },
+    "filetype": {
+      "version": "1.2.0",
+      "license": "MIT",
+      "markers": {
+        "linux": [],
+        "win32": []
+      }
+    }
+  }
+}

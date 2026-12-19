@@ -31,7 +31,6 @@ from app.services.extraction.types import (
     BlockCollector,
     ExtractionLimits,
     OutputFull,
-    ParseHints,
     ParseOutput,
     failure,
     finish,
@@ -54,7 +53,6 @@ class DocxParser:
         path: Path,
         *,
         limits: ExtractionLimits,
-        hints: ParseHints,
         ocr: object | None = None,
     ) -> ParseOutput:
         with open(path, "rb") as handle:

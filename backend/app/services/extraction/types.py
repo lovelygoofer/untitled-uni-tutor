@@ -30,7 +30,6 @@ W_LIMIT_EXCEEDED = "limit_exceeded"
 W_MATH_UNRELIABLE = "math_extraction_unreliable"
 W_UNRECOGNIZED = "unrecognized_format"
 W_MACRO_ENABLED = "macro_enabled"
-W_LINE_TRUNCATED = "line_truncated"
 W_TIMEOUT = "timeout"
 W_WORKER_CRASHED = "worker_crashed"
 W_NO_TEXT_LAYER = "no_text_layer"
@@ -39,7 +38,6 @@ W_INTAKE_REFUSED = "intake_refused"
 BlockType = Literal[
     "heading", "paragraph", "list_item", "table", "code", "equation", "cue", "image", "page_break"
 ]
-TextFormat = Literal["plain", "markdown", "code"]
 
 
 @dataclass(frozen=True)
@@ -54,7 +52,6 @@ class ExtractionLimits:
     html_max_bytes: int = 10 * 1024 * 1024
     html_max_elements: int = 200_000
     html_max_depth: int = 512
-    text_max_line_chars: int = 100_000
 
     @classmethod
     def from_settings(cls, settings: Any) -> ExtractionLimits:
@@ -67,19 +64,10 @@ class ExtractionLimits:
             html_max_bytes=settings.html_max_bytes,
             html_max_elements=settings.html_max_elements,
             html_max_depth=settings.html_max_depth,
-            text_max_line_chars=settings.text_max_line_chars,
         )
 
     def as_dict(self) -> dict[str, int]:
         return asdict(self)
-
-
-@dataclass(frozen=True)
-class ParseHints:
-    """What the bytes cannot tell: for text files, plain vs Markdown vs code."""
-
-    text_format: TextFormat = "plain"
-    language: str | None = None
 
 
 @dataclass

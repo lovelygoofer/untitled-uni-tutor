@@ -8,8 +8,7 @@ addopts = "-ra"
 [tool.ruff]
 line-length = 100
 target-version = "py311"
-# area.py is a fixture (data), not project code: keep its bytes as written.
-extend-exclude = ["alembic/versions", "tests/fixtures/extraction/area.py"]
+extend-exclude = ["alembic/versions"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]

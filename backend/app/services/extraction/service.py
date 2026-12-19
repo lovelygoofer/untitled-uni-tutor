@@ -1,11 +1,11 @@
-"""Tier-1 extraction service: one contract for PDF, DOCX, HTML, text, code and captions.
+"""Tier-1 extraction service: one contract for PDF, DOCX and importer HTML.
 
 Flow for ``extract(file_id)``:
 
 1. Look up the stored file (FileStore). Its ``detected_kind`` comes from content
    sniffing at ingest, never from names.
-2. Choose a parser, and for text files the format hint (plain / Markdown / code) from
-   the file's name.
+2. Choose the parser for that kind (text, Markdown, code and captions have none yet:
+   they are ``unsupported`` until their follow-up issue).
 3. Compute a fingerprint of parser, version and settings. Unless ``force`` is given,
    an earlier non-``failed`` extraction with the same fingerprint is reused.
 4. Preflight checks that need no parsing (overall size, HTML size, unsupported kinds).
@@ -36,7 +36,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings
 from app.db.types import utc_now
-from app.models import Extraction, ExtractionBlock, FileReference
+from app.models import Extraction, ExtractionBlock
 from app.services.extraction.parsers import get_parser
 from app.services.extraction.types import (
     FAILED,
@@ -50,13 +50,11 @@ from app.services.extraction.types import (
     W_UNRECOGNIZED,
     ExtractionLimits,
     ExtractionWarning,
-    ParseHints,
     ParseOutput,
     failure,
 )
 from app.services.extraction.worker import WorkerJob, run_in_worker, run_parser
 from app.services.files import FileStore, StoredFileInfo
-from app.services.files.intake import CODE_LANGUAGES, MARKDOWN_EXTENSIONS, extension_of
 from app.services.files.sniff import DOCM_MIME
 
 logger = logging.getLogger(__name__)
@@ -120,16 +118,6 @@ def _summary(row: Extraction, *, reused: bool = False) -> ExtractionSummary:
     )
 
 
-def hints_for_name(name: str | None) -> ParseHints:
-    """Plain / Markdown / code, from a filename's extension (metadata only)."""
-    extension = extension_of(name)
-    if extension in MARKDOWN_EXTENSIONS:
-        return ParseHints(text_format="markdown")
-    if extension in CODE_LANGUAGES:
-        return ParseHints(text_format="code", language=CODE_LANGUAGES[extension])
-    return ParseHints()
-
-
 def fingerprint_of(settings: dict[str, Any]) -> str:
     canonical = json.dumps(settings, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
@@ -163,21 +151,13 @@ class ExtractionService:
 
     # ----------------------------------------------------------------- extract
 
-    def extract(
-        self, file_id: str, *, source_name: str | None = None, force: bool = False
-    ) -> ExtractionSummary:
+    def extract(self, file_id: str, *, force: bool = False) -> ExtractionSummary:
         """Extract a stored file, or return an identical earlier result.
 
-        ``source_name`` only matters for text files (it picks plain/Markdown/code);
-        when omitted, the name on the file's oldest reference is used. With
-        ``force=True`` a new extraction row is always created (reprocessing).
+        With ``force=True`` a new extraction row is always created (reprocessing).
         """
         info = self._store.get(file_id)  # raises StoredFileNotFoundError
-        if info.detected_kind == "text":
-            hints = hints_for_name(source_name or self._first_reference_name(file_id))
-        else:
-            hints = ParseHints()
-        parser_name, parser_version, run = self._plan(info, hints)
+        parser_name, parser_version, run = self._plan(info)
 
         settings: dict[str, Any] = {
             "parser": parser_name,
@@ -186,8 +166,6 @@ class ExtractionService:
             "limits": self._limits.as_dict(),
             "max_file_bytes": self._max_file_bytes(),
         }
-        if info.detected_kind == "text":
-            settings["hints"] = {"text_format": hints.text_format, "language": hints.language}
         fingerprint = fingerprint_of(settings)
 
         with self._lock_for(file_id, fingerprint):
@@ -200,9 +178,7 @@ class ExtractionService:
             return self._record(info, parser_name, parser_version, settings, fingerprint,
                                 output, started)  # fmt: skip
 
-    def _plan(
-        self, info: StoredFileInfo, hints: ParseHints
-    ) -> tuple[str, str, Callable[[], ParseOutput]]:
+    def _plan(self, info: StoredFileInfo) -> tuple[str, str, Callable[[], ParseOutput]]:
         """Pick the parser, or a parse-free outcome for files that cannot be parsed."""
         kind = info.detected_kind
 
@@ -256,10 +232,17 @@ class ExtractionService:
 
         parser = get_parser(kind)
         if parser is None:
-            return intake(failure(UNSUPPORTED, "unsupported_format", "No parser for this kind."))
-        return parser.name, parser.version, lambda: self._run_parser(info, kind, hints)
+            return intake(
+                failure(
+                    UNSUPPORTED,
+                    "unsupported_format",
+                    "This kind of file has no parser yet.",
+                    detected_kind=kind,
+                )
+            )
+        return parser.name, parser.version, lambda: self._run_parser(info, kind)
 
-    def _run_parser(self, info: StoredFileInfo, kind: str, hints: ParseHints) -> ParseOutput:
+    def _run_parser(self, info: StoredFileInfo, kind: str) -> ParseOutput:
         job_dir = self._settings.resolved_work_dir / "parse" / uuid.uuid4().hex
         job_dir.mkdir(parents=True, exist_ok=False)
         try:
@@ -267,7 +250,6 @@ class ExtractionService:
                 kind=kind,
                 path=str(self._store.local_path(info.id)),
                 limits=self._limits,
-                hints=hints,
                 memory_limit_mb=self._settings.extraction_memory_limit_mb,
                 work_dir=str(job_dir),
             )
@@ -283,15 +265,6 @@ class ExtractionService:
     def _lock_for(self, file_id: str, fingerprint: str) -> threading.Lock:
         with self._locks_guard:
             return self._locks.setdefault((file_id, fingerprint), threading.Lock())
-
-    def _first_reference_name(self, file_id: str) -> str | None:
-        with self._session_factory() as session:
-            return session.scalar(
-                select(FileReference.original_filename)
-                .where(FileReference.file_id == file_id)
-                .order_by(FileReference.created_at, FileReference.id)
-                .limit(1)
-            )
 
     def _reusable(self, file_id: str, fingerprint: str) -> ExtractionSummary | None:
         with self._session_factory() as session:

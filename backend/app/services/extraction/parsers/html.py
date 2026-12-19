@@ -30,7 +30,6 @@ from app.services.extraction.types import (
     BlockCollector,
     ExtractionLimits,
     OutputFull,
-    ParseHints,
     ParseOutput,
     failure,
     finish,
@@ -110,7 +109,6 @@ class HtmlParser:
         path: Path,
         *,
         limits: ExtractionLimits,
-        hints: ParseHints,
         ocr: object | None = None,
     ) -> ParseOutput:
         size = path.stat().st_size

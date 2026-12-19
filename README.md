@@ -21,6 +21,7 @@ A local-first academic management platform for individually importing MIT OpenCo
 - [Roadmap](docs/ROADMAP.md)
 - [Agent instructions](AGENTS.md)
 - [Decision log](docs/DECISIONS.md)
+- [MIT OCW licensing and content-handling guide](docs/OCW-LICENSING.md)
 - [HTTP API](docs/API.md)
 - [Initial database schema](database/schema.sql) (logical reference; the real schema is managed by Alembic migrations in `backend/alembic/`)
 
@@ -67,7 +68,7 @@ From the repository root:
 ```powershell
 cd backend
 py -3 -m venv .venv
-.\.venv\Scripts\Activate.ps1
+.\\.venv\\Scripts\\Activate.ps1
 pip install -r requirements-dev.txt
 ```
 
@@ -77,7 +78,7 @@ If PowerShell refuses to run `Activate.ps1`, allow local scripts once with
 Optional: copy the example configuration to change defaults (database path, allowed origins):
 
 ```powershell
-Copy-Item ..\.env.example ..\.env
+Copy-Item ..\\.env.example ..\\.env
 ```
 
 Create or update the database (creates `data/app.db`):
@@ -94,7 +95,7 @@ uvicorn app.main:app --reload
 
 The API runs at http://localhost:8000. Check it at http://localhost:8000/api/health; interactive API docs are at http://localhost:8000/api/docs.
 
-Next time, you only need `cd backend`, `.\.venv\Scripts\Activate.ps1` and `uvicorn app.main:app --reload` (plus `alembic upgrade head` after pulling changes that add migrations).
+Next time, you only need `cd backend`, `.\\.venv\\Scripts\\Activate.ps1` and `uvicorn app.main:app --reload` (plus `alembic upgrade head` after pulling changes that add migrations).
 
 ### 2. Frontend
 In a second terminal, from the repository root:

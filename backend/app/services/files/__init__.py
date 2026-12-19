@@ -10,10 +10,14 @@ from app.services.files.errors import (
     StorageUnavailableError,
     StoredFileNotFoundError,
 )
-from app.services.files.store import FileStore, blob_relpath, get_file_store
+from app.services.files.store import (
+    DEFAULT_GC_MIN_AGE,
+    FileStore,
+    blob_relpath,
+    build_file_store,
+    get_file_store,
+)
 from app.services.files.types import (
-    COURSE_RESOURCE_MAX_BYTES,
-    UPLOAD_MAX_BYTES,
     FileOwnerRef,
     GcReport,
     IngestResult,
@@ -22,8 +26,7 @@ from app.services.files.types import (
 )
 
 __all__ = [
-    "COURSE_RESOURCE_MAX_BYTES",
-    "UPLOAD_MAX_BYTES",
+    "DEFAULT_GC_MIN_AGE",
     "BlobMissingError",
     "FileOwnerRef",
     "FileStore",
@@ -39,5 +42,6 @@ __all__ = [
     "StoredFileNotFoundError",
     "VerifyStatus",
     "blob_relpath",
+    "build_file_store",
     "get_file_store",
 ]

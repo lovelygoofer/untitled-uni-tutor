@@ -42,12 +42,12 @@ from functools import lru_cache
 from pathlib import Path
 from typing import BinaryIO
 
-from sqlalchemy import event, exists, select
+from sqlalchemy import Engine, event, exists, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.config import get_settings
-from app.db.session import get_session_factory
+from app.core.config import Settings, get_settings
+from app.db.session import create_db_engine, get_session_factory
 from app.db.types import utc_now
 from app.models.stored_file import FileReference, StoredFile
 from app.services.files.errors import (
@@ -133,6 +133,24 @@ def _iter_chunks(source: BinaryIO | Iterable[bytes]) -> Iterator[bytes]:
                 raise TypeError("FileStore.ingest expects a binary stream or an iterable of bytes.")
             if chunk:
                 yield bytes(chunk)
+
+
+def _open_readonly(path: Path) -> BinaryIO:
+    """Open an existing file read-only without following a final symlink (POSIX)."""
+    fd = os.open(path, os.O_RDONLY | _O_BINARY | _O_NOFOLLOW)
+    try:
+        return os.fdopen(fd, "rb")
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def _sha256_of_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with _open_readonly(path) as handle:
+        while chunk := handle.read(CHUNK_SIZE):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def _fsync_dir(path: Path) -> None:
@@ -264,7 +282,11 @@ class FileStore:
                     os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_BINARY | _O_NOFOLLOW,
                     0o600,
                 )
-                out = os.fdopen(fd, "wb")
+                try:
+                    out = os.fdopen(fd, "wb")
+                except BaseException:
+                    os.close(fd)
+                    raise
             try:
                 chunks = _iter_chunks(source)
                 while (chunk := next(chunks, None)) is not None:  # source errors propagate
@@ -300,13 +322,18 @@ class FileStore:
                 existing = self._lstat_or_none(blob)
                 if existing is not None and not stat.S_ISREG(existing.st_mode):
                     raise StorageIntegrityError("Storage contains an unexpected link or file.")
-                if row is not None and existing is not None and existing.st_size == size:
-                    # Known content already on disk: keep it, refresh its mtime so a
-                    # concurrent garbage collection sees it as recent.
+                if (
+                    existing is not None
+                    and existing.st_size == size
+                    and _sha256_of_file(blob) == sha256
+                ):
+                    # The exact bytes are already on disk (checked by hash, not just
+                    # size): keep them and refresh the mtime so a concurrent garbage
+                    # collection sees the blob as recent.
                     os.utime(blob)
                 else:
-                    # New content, an orphan blob from an interrupted run, or a damaged
-                    # blob: replace it with the bytes we just hashed.
+                    # New content, or an existing blob that is damaged (even if it kept
+                    # its size): atomically replace it with the bytes we just hashed.
                     os.replace(tmp_path, blob)
                     _fsync_dir(blob.parent)
 
@@ -477,8 +504,7 @@ class FileStore:
                 raise BlobMissingError(file_id)
             if not stat.S_ISREG(st.st_mode):
                 raise StorageIntegrityError("A stored file is not a regular file.")
-            fd = os.open(path, os.O_RDONLY | _O_BINARY | _O_NOFOLLOW)
-            handle = os.fdopen(fd, "rb")
+            handle = _open_readonly(path)
         try:
             if os.fstat(handle.fileno()).st_size != expected_size:
                 raise StorageIntegrityError("A stored file's size does not match its record.")
@@ -504,11 +530,8 @@ class FileStore:
                 return VerifyStatus.NOT_REGULAR_FILE
             if st.st_size != expected_size:
                 return VerifyStatus.SIZE_MISMATCH
-            digest = hashlib.sha256()
-            with open(os.open(path, os.O_RDONLY | _O_BINARY | _O_NOFOLLOW), "rb") as handle:
-                while chunk := handle.read(CHUNK_SIZE):
-                    digest.update(chunk)
-        return VerifyStatus.OK if digest.hexdigest() == expected_sha else VerifyStatus.HASH_MISMATCH
+            actual_sha = _sha256_of_file(path)
+        return VerifyStatus.OK if actual_sha == expected_sha else VerifyStatus.HASH_MISMATCH
 
     # --------------------------------------------------------- garbage collection
 
@@ -625,6 +648,20 @@ class FileStore:
         for sha, (file_id, _size) in rows.items():
             if sha not in seen:
                 report.missing_blobs.append(file_id)
+
+
+def build_file_store(settings: Settings) -> tuple[FileStore, Engine | None]:
+    """A FileStore for the given settings.
+
+    For the application's own settings this is the shared ``get_file_store()`` and no
+    engine is returned. For other settings (tests, tools) it gets its own engine,
+    which the caller should dispose of when done.
+    """
+    if settings is get_settings():
+        return get_file_store(), None
+    engine = create_db_engine(settings.resolved_database_url)
+    factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    return FileStore(settings.resolved_storage_dir, factory), engine
 
 
 @lru_cache

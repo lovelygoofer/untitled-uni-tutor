@@ -11,10 +11,9 @@ from typing import Literal, get_args
 OwnerType = Literal["resource", "submission_file", "user_upload"]
 OWNER_TYPES: frozenset[str] = frozenset(get_args(OwnerType))
 
-# Spec defaults (docs/specs/file-ingestion.md section 5). Callers pass the one that
-# applies as ``max_bytes``; the FileStore has no implicit limit of its own.
-UPLOAD_MAX_BYTES = 50 * 1024 * 1024
-COURSE_RESOURCE_MAX_BYTES = 200 * 1024 * 1024
+# Size limits are settings (``Settings.upload_max_bytes`` and
+# ``Settings.course_resource_max_bytes``). Callers pass the one that applies as
+# ``max_bytes``; the FileStore has no implicit limit of its own.
 
 MAX_ORIGINAL_FILENAME_LENGTH = 1024
 

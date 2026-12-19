@@ -628,3 +628,55 @@ def test_tests_do_not_use_the_real_storage_folder(store, storage_root):
     store.ingest(io.BytesIO(b"isolated"), max_bytes=100)
     assert storage_root.is_relative_to(storage_root.parent)
     assert not storage_root.is_relative_to(REPO_ROOT / "data")
+
+
+# ------------------------------------------------------- review regressions (PR #33)
+
+
+def _open_fd_count() -> int:
+    fd_dir = Path("/proc/self/fd")
+    if not fd_dir.is_dir():  # pragma: no cover - non-Linux
+        pytest.skip("cannot count open file descriptors on this platform")
+    return len(list(fd_dir.iterdir()))
+
+
+def test_verify_reads_through_a_managed_descriptor_and_releases_it(store, storage_root):
+    file_id = store.ingest(io.BytesIO(b"verify me" * 1000), max_bytes=100_000).file.id
+    before = _open_fd_count()
+    for _ in range(50):
+        assert store.verify(file_id) is VerifyStatus.OK
+    blob_path(storage_root, b"verify me" * 1000).write_bytes(b"X" * 9000)
+    for _ in range(50):
+        assert store.verify(file_id) is VerifyStatus.HASH_MISMATCH
+    assert _open_fd_count() == before
+
+
+def test_open_and_ingest_release_descriptors(store):
+    def cycle() -> None:
+        file_id = store.ingest(io.BytesIO(b"same"), max_bytes=10).file.id
+        with store.open(file_id) as handle:
+            handle.read()
+        with pytest.raises(FileTooLargeError):
+            store.ingest(io.BytesIO(b"too large"), max_bytes=3)
+
+    cycle()  # warm up: the SQLite connection pool opens its connection once
+    before = _open_fd_count()
+    for _ in range(30):
+        cycle()
+    assert _open_fd_count() == before
+
+
+def test_reingest_repairs_same_size_corruption_of_a_known_blob(store, storage_root):
+    data = b"the original lecture notes"
+    file_id = store.ingest(io.BytesIO(data), max_bytes=100).file.id
+    path = blob_path(storage_root, data)
+    path.write_bytes(b"X" * len(data))  # corrupted, size unchanged, row still present
+    assert store.verify(file_id) is VerifyStatus.HASH_MISMATCH
+
+    result = store.ingest(io.BytesIO(data), max_bytes=100)
+
+    assert result.deduplicated is True
+    assert result.file.id == file_id
+    assert path.read_bytes() == data
+    assert store.verify(file_id) is VerifyStatus.OK
+    assert tmp_files(storage_root) == []

@@ -27,7 +27,8 @@ Migration `0002` creates two tables (see `backend/app/models/stored_file.py`):
 | `file_references` | One row per use of a stored file: `file_id` (FK, `ON DELETE RESTRICT`), `owner_type`, `owner_id`, `original_filename`, `declared_mime`, `created_at`. Unique per (file, owner). |
 
 - `owner_type` is one of `resource`, `submission_file`, `user_upload`. It is checked in Python, so adding a type needs no migration. The owner tables arrive with their features.
-- `detected_mime` stays empty and `detected_kind` stays `unknown` until intake content sniffing lands with Tier-1 extraction (#30). Declared types are never treated as proof of what a file is.
+- **Content-type boundary:** #29 does no content sniffing. `detected_mime` is always `NULL` and `detected_kind` always `unknown` until intake sniffing and the mismatch checks of spec §5 land with Tier-1 extraction (#30). Declared types and filename extensions are never treated as proof of what a file is, and nothing in the FileStore makes a file "safe".
+- The source URL and other provenance are not FileStore data. They belong on the owning record (for the importer, `resources.source_url`).
 - No absolute path is stored anywhere. `storage_relpath` is always rebuilt from the hash and cross-checked before use, so a tampered database row cannot point outside the storage folder.
 
 ## Interface
@@ -35,7 +36,7 @@ Migration `0002` creates two tables (see `backend/app/models/stored_file.py`):
 ```python
 store = get_file_store()   # one shared instance per process
 
-result = store.ingest(stream_or_chunks, max_bytes=UPLOAD_MAX_BYTES)   # -> IngestResult(file, deduplicated)
+result = store.ingest(stream_or_chunks, max_bytes=settings.upload_max_bytes)   # -> IngestResult(file, deduplicated)
 store.add_reference(session, result.file.id, FileOwnerRef("user_upload", upload_id),
                     original_filename="notes.pdf", declared_mime="application/pdf")
 session.commit()
@@ -54,13 +55,13 @@ store.collect_garbage(min_age=timedelta(hours=1)) # -> GcReport
 | Case | Behaviour |
 |---|---|
 | New content | Streamed to `tmp/`, hashed, fsynced, renamed into `blobs/`, row inserted. |
-| Duplicate content | Existing row reused (`deduplicated=True`), temp file discarded. Each owner still gets its own reference. |
-| Oversized | `max_bytes` is required on every call; there is no implicit default. Reading stops at the first chunk that goes over the limit, and `FileTooLargeError` (413) is raised. Nothing is kept. Spec defaults: `UPLOAD_MAX_BYTES` (50 MB) and `COURSE_RESOURCE_MAX_BYTES` (200 MB). |
+| Duplicate content | Existing row reused (`deduplicated=True`). The blob on disk is re-hashed first: if it matches, the temp file is discarded; if it was damaged (even with its size unchanged), it is atomically replaced with the fresh bytes. Each owner still gets its own reference. |
+| Oversized | `max_bytes` is required on every call; there is no implicit default. Reading stops at the first chunk that goes over the limit, and `FileTooLargeError` (413) is raised. Nothing is kept. Callers pass the applicable setting: `APP_UPLOAD_MAX_BYTES` (default 50 MiB) or `APP_COURSE_RESOURCE_MAX_BYTES` (default 200 MiB). Both must be positive and at most 10 GiB. |
 | Source stream fails | The source's error propagates unchanged. The temp file is removed and no row is created. |
 | Disk full / permission denied | `StorageFullError` (507) / `StorageUnavailableError` (503). Messages never include absolute paths; details are logged server-side. |
 | Unknown id | `StoredFileNotFoundError` (404). |
 | Blob missing | `open` raises `BlobMissingError`; `verify` returns `missing`; garbage collection reports it. The row is **never** deleted automatically. |
-| Blob damaged | `verify` returns `size_mismatch` or `hash_mismatch`. `open` refuses a size mismatch; it does not re-hash on every read. Re-ingesting the original bytes repairs a blob that has no row. |
+| Blob damaged | `verify` returns `size_mismatch` or `hash_mismatch`. `open` refuses a size mismatch; it does not re-hash on every read. Re-ingesting the original bytes repairs the blob. |
 | Symlink or path outside the root | `StorageIntegrityError`. Nothing is read or written. |
 | Bad filename metadata | Any text is stored as-is, except names containing NUL or longer than 1024 characters, which raise `InvalidFileMetadataError`. |
 
@@ -88,17 +89,21 @@ Writes put the blob in place before the row; deletes remove the row before the b
 
 `collect_garbage(min_age=...)` only removes items older than `min_age` (default one hour), so it does not race a caller that has just ingested. Use `min_age=timedelta(0)` only when nothing else is running. It reports, and never deletes, rows whose blob is missing and names it did not create.
 
-**Not yet wired to startup.** The spec says garbage collection runs at startup. No feature writes files yet, so #29 provides `collect_garbage` without calling it. Hooking it into the app's startup belongs with the first feature that stores files (Tier-1 extraction #30 or the importer #31). Tests must give the app a temporary `storage_dir` before that happens.
+**At startup** (spec §4.2) the app runs `collect_garbage` from its FastAPI lifespan with the normal one-hour grace period, never zero-age, using the app's own settings. A failure, for example a database that hasn't been migrated yet, is logged as a warning and never blocks startup. Results are logged as counts only.
+
+**Tests** never touch real data. An autouse fixture in `backend/tests/conftest.py` points `APP_DATABASE_URL` and `APP_STORAGE_DIR` at the test's temporary folder, and the test client asserts its storage is not under the repository's `data/`.
 
 ## Concurrency limits
 
 One lock per `FileStore` instance serialises "finalise blob + insert or reuse row" against "unlink blob". That is enough for one process: the single uvicorn worker plus the in-process job worker (decision D3). Always use `get_file_store()` so the whole process shares the lock.
 
-**Running several processes against one storage folder is not supported.** That would need a cross-process file lock.
+**Running several processes against one storage folder is not supported, and the FileStore is not cross-process safe.** That would need a cross-process file lock. Startup GC's grace period limits the damage if a second instance is started by mistake, but does not make it safe.
 
 One narrow race remains even in one process. An `ingest` can return an existing row just before another transaction removes that row's last reference. The caller's `add_reference` then fails (not found, or a foreign-key error at flush) and can simply ingest again. Data is never lost and no reference ever dangles.
 
 ## Platform notes
+
+**Not yet verified on Windows.** The test suite runs on Linux. The protections below are designed for Windows but untested there until a Windows test run exists.
 
 - Atomic rename uses `os.replace`. On POSIX the folder is also fsynced after the rename; Windows has no equivalent, so a power cut right after a rename can lose that rename, leaving only recoverable leftovers.
 - Antivirus or indexing on Windows can briefly lock a new file. A failed rename surfaces as `StorageUnavailableError` and can be retried. An open blob cannot be unlinked on Windows; garbage collection removes it later.

@@ -84,7 +84,12 @@ Each parse runs in a fresh `multiprocessing` **spawn** process (`app/services/ex
 
 What *is* applied:
 - the timeout, after which the process is killed;
-- `RLIMIT_AS` on Linux/macOS (Windows has no portable mechanism, so the page and size limits are the bound there);
+- a memory limit of `APP_EXTRACTION_MEMORY_LIMIT_MB`:
+  - **Linux:** `RLIMIT_AS` (address space);
+  - **Windows:** the worker puts itself in a Job Object with a per-process committed-memory limit;
+  - **macOS:** not enforced (`RLIMIT_AS` is accepted but ignored), and macOS isn't a target platform;
+  - allocations past the limit raise `MemoryError`, recorded as `failed` with `worker_crashed`. A CI test checks this on Linux and Windows;
+  - if the limit can't be set (for example, nested jobs refused on old Windows), parsing still runs, bounded by the page, size and element limits (decision E9, pending);
 - a best-effort network block: Python socket creation raises, but native code could bypass it, and none of the parsers use the network;
 - a fresh working folder per job, removed afterwards; leftovers older than an hour are swept at app startup;
 - least data: one read-only file path and the limits; no database, settings or keys.
@@ -95,11 +100,11 @@ Logs contain file ids, kinds, statuses and warning codes, never document text.
 
 ## Dependencies and licences
 
-Pinned in `backend/requirements.txt`. First pass on 2026-12-19, on the Linux wheels CI uses (`manylinux_2_17`/`2_28`, x86_64), extending the Windows audit in spec §7. Not legal advice.
+Pinned in `backend/requirements.txt`. Audited on 2026-12-19 for the Linux (`manylinux`, x86_64) and Windows (`win_amd64`) wheels, extending the Windows audit in spec §7. Not legal advice.
 
 | Package | Licence | Bundled native code | Notes |
 |---|---|---|---|
-| pypdfium2 5.15.2 | Apache-2.0 / BSD-3-Clause | `libpdfium.so` (PDFium 159.0.8149, BSD-3-Clause, plus the permissive third-party libraries listed in spec §7) | Linux build links `libgcc_s.so.1` **dynamically** from the system (GCC runtime exception); nothing GPL is bundled. Windows wheel audited in spec §7 |
+| pypdfium2 5.15.2 | Apache-2.0 / BSD-3-Clause | `libpdfium.so` / `pdfium.dll` (PDFium 159.0.8149, BSD-3-Clause, plus the permissive third-party libraries listed in spec §7) | Linux build links `libgcc_s.so.1` **dynamically** from the system (GCC runtime exception); nothing GPL is bundled. Windows wheel audited in spec §7 |
 | python-docx 1.2.0 | MIT | — | Parses XML with `resolve_entities=False` (test-guarded) |
 | lxml 6.2.1 (required by python-docx) | BSD-3-Clause | **Statically links** libxml2 2.14.6 (MIT), libxslt 1.1.43 (MIT), zlib (zlib), and **GNU libiconv (LGPL-2.1)**, on both the Linux and Windows wheels (checked) | See the finding below |
 | beautifulsoup4 4.15.0 | MIT | — | Uses the stdlib `html.parser` |
@@ -112,9 +117,15 @@ Pinned in `backend/requirements.txt`. First pass on 2026-12-19, on the Linux whe
 - allow relinking;
 - in addition to the notices already required for pypdfium2.
 
-lxml can be built against a system libxml2 without libiconv, but that is not the wheel `pip` installs. Re-check whenever a pin or a platform wheel changes (F2).
+No distribution model or software licence has been chosen for the app. **Before the app is distributed in any bundled form, a separate licence compliance review is required.** Removing lxml on speculation is not planned (decision E10, pending). lxml can be built against a system libxml2 without libiconv, but that is not the wheel `pip` installs.
 
-`pip-audit` (spec §8) is not part of the dev tools yet.
+**Repeatable audit.** `backend/scripts/audit_dependencies.py` compares the installed extraction stack with the reviewed baseline in `backend/dependency-audit.json` and fails when any of these changes:
+- a version, or its pin in `requirements.txt`;
+- a declared licence;
+- a dependency nobody has reviewed;
+- the licence markers found inside a bundled binary on this platform. Today the only marker is `libiconv` in lxml, on both Linux and Windows.
+
+It reads metadata and scans binaries as bytes; it never imports or runs them. CI runs it on Linux and Windows. After a person reviews a difference, `python scripts/audit_dependencies.py --update` records the new state. CI also runs `pip-audit` (2.10.1) against `requirements.txt` for known vulnerabilities (spec §8).
 
 ## Known limitations
 
@@ -125,20 +136,32 @@ lxml can be built against a system libxml2 without libiconv, but that is not the
 - **Encrypted Office detection** sees only that the file is an encrypted OOXML package: Word, Excel or PowerPoint are all reported as an encrypted document.
 - **Content sniffing runs at ingest.** Rows stored before this change keep `detected_kind='unknown'` (only test data existed then).
 - **Concurrency:** one lock per (file, fingerprint) inside the process prevents duplicate work. Several processes are not coordinated (the same single-process assumption as the FileStore).
-- **Platform:** tested on Linux only. The spawn worker and the Windows behaviour (no memory cap, file locking) have not been run on Windows.
+- **Platform:** CI runs the full suite on Linux (Python 3.11 and 3.13) and Windows (Python 3.13). That covers the spawned worker, timeout and kill, memory limit, job-folder cleanup and migrations. Two FileStore tests that count open file descriptors are skipped on Windows, which has no portable way to count them. macOS is not tested.
 
 ## Tests
 
-From `backend/`, with the dev requirements installed:
+CI (`.github/workflows/ci.yml`) runs on every pull request and every push to `main`:
+- on `ubuntu-latest` (Python 3.11 and 3.13) and `windows-latest` (Python 3.13): `pip check`, `ruff check`, `ruff format --check`, `pytest` and the licence audit;
+- on Linux: `pip-audit -r requirements.txt`.
+
+To run the same checks locally, from `backend/` with the dev requirements installed:
+
+```bash
+python -m pip check
+```
+
+```bash
+python -m ruff check . && python -m ruff format --check .
+```
 
 ```bash
 python -m pytest
 ```
 
 ```bash
-ruff check . && ruff format --check .
+python scripts/audit_dependencies.py --report
 ```
 
 - **Test files:** extraction tests are in `tests/test_extraction.py`, intake checks in `tests/test_intake.py`, and the startup sweep in `tests/test_storage_startup.py`.
-- **Fixtures:** they are synthetic and committed under `tests/fixtures/extraction/`. Regenerate them with `python tests/fixtures/extraction/make_fixtures.py`.
+- **Fixtures:** they are synthetic and committed under `tests/fixtures/extraction/`. Regenerate them with `python tests/fixtures/extraction/make_fixtures.py`. The DOCX files embed a timestamp, so regenerating them changes their bytes but not their content.
 - **Isolation:** every test uses a temporary database, storage folder and work folder. An autouse fixture also redirects `APP_DATABASE_URL`, `APP_STORAGE_DIR` and `APP_WORK_DIR`.

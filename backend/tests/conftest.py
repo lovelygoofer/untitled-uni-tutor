@@ -1,7 +1,8 @@
 """Shared test fixtures.
 
-Every test gets its own temporary SQLite database, so tests never touch the
-real ``data/app.db`` and never affect each other.
+Every test gets its own temporary SQLite database and storage folder, so tests
+never touch the real ``data/app.db`` or ``data/storage`` and never affect each other.
+The app runs storage garbage collection at startup, so this isolation matters.
 """
 
 from collections.abc import Iterator
@@ -14,7 +15,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.config import BACKEND_DIR, Settings, get_settings
+from app.core.config import BACKEND_DIR, REPO_ROOT, Settings, get_settings
 from app.db.session import create_db_engine, get_db
 from app.main import create_app
 
@@ -23,6 +24,18 @@ def make_alembic_config(database_url: str) -> Config:
     config = Config(str(BACKEND_DIR / "alembic.ini"))
     config.set_main_option("sqlalchemy.url", database_url)
     return config
+
+
+@pytest.fixture(autouse=True)
+def isolated_app_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Point any ``Settings()`` created during a test at temporary paths."""
+    monkeypatch.setenv("APP_DATABASE_URL", f"sqlite:///{tmp_path / 'isolated-app.db'}")
+    monkeypatch.setenv("APP_STORAGE_DIR", str(tmp_path / "app-storage"))
+
+
+def assert_not_real_data(settings: Settings) -> None:
+    real_data = (REPO_ROOT / "data").resolve()
+    assert not settings.resolved_storage_dir.resolve().is_relative_to(real_data)
 
 
 @pytest.fixture
@@ -37,7 +50,9 @@ def migrated_database_url(database_url: str) -> str:
 
 
 def build_client(engine: Engine) -> Iterator[TestClient]:
-    settings = Settings(env="test")
+    # Storage comes from the isolated_app_paths fixture (a temporary folder).
+    settings = Settings(env="test", database_url=engine.url.render_as_string(hide_password=False))
+    assert_not_real_data(settings)
     app = create_app(settings)
     factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 

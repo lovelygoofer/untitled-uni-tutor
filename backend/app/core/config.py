@@ -14,7 +14,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
@@ -24,6 +24,13 @@ APP_VERSION = "0.1.0"
 # backend/app/core/config.py -> parents[3] is the repository root.
 REPO_ROOT = Path(__file__).resolve().parents[3]
 BACKEND_DIR = REPO_ROOT / "backend"
+
+MIB = 1024 * 1024
+# File size limits (docs/specs/file-ingestion.md section 5, decision D6).
+DEFAULT_UPLOAD_MAX_BYTES = 50 * MIB
+DEFAULT_COURSE_RESOURCE_MAX_BYTES = 200 * MIB
+# Upper bound for either setting, so a typo cannot disable the limit in practice.
+MAX_CONFIGURABLE_FILE_BYTES = 10 * 1024 * MIB
 
 
 class Settings(BaseSettings):
@@ -37,6 +44,13 @@ class Settings(BaseSettings):
     env: Literal["development", "test", "production"] = "development"
     database_url: str = "sqlite:///./data/app.db"
     storage_dir: Path = Path("./data/storage")
+    # Largest file accepted per upload / per imported course resource, in bytes.
+    upload_max_bytes: int = Field(
+        default=DEFAULT_UPLOAD_MAX_BYTES, gt=0, le=MAX_CONFIGURABLE_FILE_BYTES
+    )
+    course_resource_max_bytes: int = Field(
+        default=DEFAULT_COURSE_RESOURCE_MAX_BYTES, gt=0, le=MAX_CONFIGURABLE_FILE_BYTES
+    )
     # Comma-separated list of browser origins allowed to call the API.
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 

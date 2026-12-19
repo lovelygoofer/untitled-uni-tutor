@@ -16,7 +16,7 @@ Avoid premature microservices and multiple autonomous agents.
 - Frontend: Next.js, React, TypeScript, Tailwind CSS
 - Backend: Python + FastAPI
 - Persistence: SQLite + SQLAlchemy; Alembic migrations
-- Files: content-addressed `FileStore` in an application-managed local directory, shared by importer, uploads and submissions (D-014, F6)
+- Files: content-addressed `FileStore` in an application-managed local directory, shared by importer, uploads and submissions (D-014, F6); layout and recovery in `docs/STORAGE.md`
 - PDF: pypdfium2 (permissive licence; PyMuPDF rejected because it is AGPL-3.0; D-014, F2)
 - DOCX: maintained DOCX parser
 - Images: OCR adapter; none enabled by default, RapidOCR optional, vision through the AI layer with per-file consent (D-014, F3)

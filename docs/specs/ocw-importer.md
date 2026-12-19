@@ -146,15 +146,17 @@ Ordering uses three sources, tried in turn. Each item records which one placed i
 The importer does **not** define its own storage layout. All bytes are stored through the **file store** defined by the file-ingestion spec (#6, §4–5), which owns blob creation, `stored_files` metadata, references, deduplication and cleanup:
 
 ```python
-file_store.ingest(stream, declared_name=..., declared_mime=..., source_url=..., limits=...) -> StoredFile
-file_store.add_reference(file_id, owner=ResourceRef(resource_id)) / remove_reference(...)
+result = file_store.ingest(stream, max_bytes=settings.course_resource_max_bytes)
+file_store.add_reference(session, result.file.id, FileOwnerRef("resource", resource_id),
+                         original_filename=..., declared_mime=...)
+file_store.remove_reference(session, file_id, FileOwnerRef("resource", resource_id))
 ```
 
-`resources.file_id` points at the stored file. `resources` keeps the original filename, the source URL and the declared MIME type. There is one canonical storage design, so there is nothing to migrate later.
+`resources.file_id` points at the stored file. The original filename and declared MIME type are recorded on the file reference. The source URL and the rest of the provenance stay on `resources`; the FileStore never stores URLs. There is one canonical storage design, so there is nothing to migrate later.
 
 ### 6.2 Downloads
 - **Allowed sources:** see the URL policy in §7.1. YouTube is always link-only. archive.org videos are downloaded only when the user explicitly selects them.
-- **Limits (configurable):** at most 200 MB per file, 2 GB per import, 30 s connect/read timeout, 10 minutes total per file. A file over the limit is `skipped` with the reason recorded. Size is enforced while streaming, not only from `Content-Length`.
+- **Limits (configurable):** at most 200 MiB per file (`APP_COURSE_RESOURCE_MAX_BYTES`), 2 GB per import, 30 s connect/read timeout, 10 minutes total per file. A file over the limit is `skipped` with the reason recorded. Size is enforced while streaming, not only from `Content-Length`.
 - **Retries:** up to 3 attempts with backoff (2 s, 8 s, 30 s) for timeouts, connection errors, 429 and 5xx responses, respecting `Retry-After` (capped at 5 minutes). Other 4xx responses are not retried and become `unavailable` or `failed`.
 - **Duplicates:** a resource is identified by `(course_id, provider_uid)`. Identical bytes are stored once by the file store; each course keeps its own reference.
 

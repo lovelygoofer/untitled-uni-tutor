@@ -146,6 +146,15 @@ Specific default models remain open; they live in configuration, not code.
 - **Q2 — decided.** Implementation order: shared `FileStore` and tier-1 extraction → OCW importer → course workspace (Phase 1) → AI integration layer → grading → analytics. The U5 hardening lands before the first state-changing endpoint. Code execution, remote authentication and cloud deployment stay deferred until there is a concrete need and their prerequisites are met.
 - **Q3 — accepted.** Decisions are recorded in one PR that updates this log and every affected specification's decision table together.
 
+## D-022 — Shared FileStore implementation choices (issue #29)
+**Accepted** (owner review of PR #33). Details in `docs/STORAGE.md`.
+- **FS1 — accepted.** Original filename and declared MIME type are stored per reference (`file_references`), not on `stored_files`. Source URL and other provenance stay on the owning record (e.g. `resources`).
+- **FS2 — accepted.** No content sniffing in #29: `detected_kind = 'unknown'` and `detected_mime = NULL` until intake sniffing lands with #30.
+- **FS3 — accepted.** `ingest(source, *, max_bytes)` handles bytes only; `add_reference(..., original_filename, declared_mime)` carries per-use metadata. The file-ingestion and importer specs show this interface.
+- **FS4 — accepted.** Garbage collection runs at app startup with the normal grace period (never zero-age) and never blocks startup. Tests always use a temporary storage root.
+- **FS5 — accepted.** Size limits are validated `APP_*` settings: `APP_UPLOAD_MAX_BYTES` (default 50 MiB) and `APP_COURSE_RESOURCE_MAX_BYTES` (default 200 MiB). Callers pass the applicable one as `max_bytes`.
+- **FS6 — accepted.** Filename metadata containing NUL or longer than 1024 characters is refused; filenames are never used as paths.
+
 ## Open decisions
 - Specific default AI models (configured, not coded; D-016).
 - Detailed CSV schemas and JSON backup format (D-008); local backup/restore is prioritized (D-020, C5).

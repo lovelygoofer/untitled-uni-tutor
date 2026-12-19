@@ -3,18 +3,30 @@
 Run from the ``backend`` folder with:  uvicorn app.main:app --reload
 """
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.concurrency import run_in_threadpool
 
 from app.api.router import api_router
 from app.core.config import APP_NAME, APP_VERSION, Settings, get_settings
 from app.core.errors import register_exception_handlers
+from app.services.files.startup import collect_garbage_at_startup
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
 
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        # Recover from interrupted file writes/deletes before serving (FileStore GC).
+        await run_in_threadpool(collect_garbage_at_startup, settings)
+        yield
+
     app = FastAPI(
+        lifespan=lifespan,
         title=APP_NAME,
         version=APP_VERSION,
         openapi_url="/api/openapi.json",

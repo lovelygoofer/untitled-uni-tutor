@@ -95,20 +95,28 @@ One service, `FileStore` in `backend/app/services/files/`, owns everything about
 | `FileStore` owns | Others own |
 |---|---|
 | Writing blobs (temporary file → SHA-256 → rename), size limits while streaming | Their own records (`resources`, `submission_files`, `user_uploads`) |
-| `stored_files` rows: hash, size, detected type, storage path | The reference row's context: original filename, declared MIME type, source URL |
+| `stored_files` rows: hash, size, detected type, storage path | Context of a use: source URL, licence, course or assignment links (on their own records, e.g. `resources.source_url`) |
+| `file_references` rows, including each use's original filename and declared MIME type | — |
 | Deduplication by hash | Deciding *when* to add or remove a reference |
 | Reference bookkeeping and blob cleanup (§4.2) | — |
 
 ```python
 class FileStore:
-    def ingest(self, stream, *, declared_name, declared_mime, limits) -> StoredFile: ...   # §5 intake
-    def add_reference(self, file_id, owner: FileOwnerRef) -> None: ...
-    def remove_reference(self, file_id, owner: FileOwnerRef) -> None: ...
+    # Bytes only: streams, enforces max_bytes, hashes, deduplicates.
+    def ingest(self, source, *, max_bytes) -> IngestResult: ...   # §5 intake
+    # Per-use metadata lives on the reference; both run in the caller's transaction.
+    def add_reference(self, session, file_id, owner: FileOwnerRef, *,
+                      original_filename=None, declared_mime=None) -> None: ...
+    def remove_reference(self, session, file_id, owner: FileOwnerRef) -> bool: ...
+    def get(self, file_id) -> StoredFileInfo: ...
     def open(self, file_id) -> BinaryIO: ...   # read-only
-    def collect_garbage(self) -> GcReport: ...  # §4.2
+    def verify(self, file_id) -> VerifyStatus: ...
+    def collect_garbage(self, *, min_age) -> GcReport: ...  # §4.2
 ```
 
-References are recorded in **`file_references`** (`file_id`, `owner_type`, `owner_id`, `created_at`), so cleanup can see every live use of a blob regardless of which feature created it. The importer spec (#5, revision 2) uses this interface for all its storage.
+`ingest` owns the bytes; the reference owns per-use metadata. Callers pass the applicable size limit (`APP_UPLOAD_MAX_BYTES` or `APP_COURSE_RESOURCE_MAX_BYTES`) as `max_bytes`. Source URLs are not FileStore data: they stay on the owning record (for the importer, `resources.source_url`). Implementation details, failure windows and recovery: `docs/STORAGE.md`.
+
+References are recorded in **`file_references`** (`file_id`, `owner_type`, `owner_id`, `original_filename`, `declared_mime`, `created_at`), so cleanup can see every live use of a blob regardless of which feature created it. The importer spec (#5, revision 2) uses this interface for all its storage.
 
 ### 4.2 Deletion and retention
 Users must be able to remove their material and know what happens to it. Deletion is always an explicit user action, in two steps:
@@ -144,7 +152,7 @@ Consumers always record the extraction ID they used, so later reprocessing never
 ## 5. Intake and validation
 Every file goes through the same intake path, whether it was uploaded or imported:
 
-1. **Size limit**, checked while streaming, before the whole file is accepted. Configurable defaults: 50 MB per upload, 200 MB per course resource.
+1. **Size limit**, checked while streaming, before the whole file is accepted. Configurable defaults: 50 MiB per upload (`APP_UPLOAD_MAX_BYTES`), 200 MiB per course resource (`APP_COURSE_RESOURCE_MAX_BYTES`).
 2. **Content sniffing** with `filetype` (magic bytes), plus specific checks: `%PDF-` header; DOCX is a zip containing `word/document.xml`; text must be valid UTF-8 (or UTF-16 with a BOM) with no NUL bytes; captions must start with `WEBVTT` or match the SRT pattern.
    **Ambiguity:** if the checks disagree (for example magic bytes say zip but the name says `.pdf`, or a file matches no kind), the file is treated as the *more restrictive* outcome: refused for uploads, `rejected` for course resources. Text and code are both plain text, so choosing between them never affects safety; the extension decides the language label.
 3. **Consistency check:** the declared extension and MIME type must agree with the detected kind. A **mismatch is refused** for uploads (e.g. a `.pdf` that is really a zip). Course resources with a mismatch are kept and marked `rejected` for parsing, with the reason recorded.

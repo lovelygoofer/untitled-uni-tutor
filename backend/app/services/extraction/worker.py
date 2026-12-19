@@ -7,7 +7,10 @@ so they cannot take down the API. Measures applied in the worker:
 * ``spawn`` start method (the same on Windows, Linux and macOS);
 * a wall-clock timeout, after which the process is killed (status ``failed``,
   warning ``timeout``);
-* an address-space limit (``RLIMIT_AS``) on Linux/macOS; none on Windows;
+* a memory limit: ``RLIMIT_AS`` (address space) on Linux, and a Job Object with a
+  per-process committed-memory limit on Windows. Neither is enforced on macOS, where
+  ``RLIMIT_AS`` is accepted but not applied. If the limit cannot be set, parsing still
+  runs, bounded only by the page, size and element limits;
 * best-effort network block: Python socket creation raises (native code could bypass
   it; none of the chosen parsers use the network);
 * a fresh working directory per job, removed by the caller;
@@ -22,6 +25,7 @@ from __future__ import annotations
 import multiprocessing
 import os
 import socket
+import sys
 from dataclasses import dataclass
 from multiprocessing.connection import Connection
 from pathlib import Path
@@ -63,16 +67,92 @@ def _block_network() -> None:
     socket.socketpair = _no_network  # type: ignore[assignment]
 
 
-def _limit_memory(megabytes: int) -> None:
-    try:
-        import resource  # POSIX only
-    except ImportError:  # Windows: no portable mechanism; page/size limits apply instead
-        return
+_job_handle: Any = None  # Windows: keeps the Job Object open for the life of the worker
+
+
+def _limit_memory_windows(limit: int) -> bool:
+    """Put this process in a new Job Object capped at ``limit`` bytes of committed memory.
+
+    Allocations past the cap fail (Python raises ``MemoryError``). Nested jobs need
+    Windows 8 or later; on failure nothing is changed and False is returned.
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    class IoCounters(ctypes.Structure):
+        _fields_ = [(name, ctypes.c_ulonglong) for name in (
+            "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+            "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]  # fmt: skip
+
+    class BasicLimits(ctypes.Structure):
+        _fields_ = [
+            ("PerProcessUserTimeLimit", ctypes.c_longlong),
+            ("PerJobUserTimeLimit", ctypes.c_longlong),
+            ("LimitFlags", wintypes.DWORD),
+            ("MinimumWorkingSetSize", ctypes.c_size_t),
+            ("MaximumWorkingSetSize", ctypes.c_size_t),
+            ("ActiveProcessLimit", wintypes.DWORD),
+            ("Affinity", ctypes.c_size_t),
+            ("PriorityClass", wintypes.DWORD),
+            ("SchedulingClass", wintypes.DWORD),
+        ]
+
+    class ExtendedLimits(ctypes.Structure):
+        _fields_ = [
+            ("BasicLimitInformation", BasicLimits),
+            ("IoInfo", IoCounters),
+            ("ProcessMemoryLimit", ctypes.c_size_t),
+            ("JobMemoryLimit", ctypes.c_size_t),
+            ("PeakProcessMemoryUsed", ctypes.c_size_t),
+            ("PeakJobMemoryUsed", ctypes.c_size_t),
+        ]
+
+    job_object_extended_limit_information = 9
+    job_object_limit_process_memory = 0x00000100
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+    kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+    kernel32.CreateJobObjectW.argtypes = [wintypes.LPVOID, wintypes.LPCWSTR]
+    kernel32.SetInformationJobObject.restype = wintypes.BOOL
+    kernel32.SetInformationJobObject.argtypes = [
+        wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD]  # fmt: skip
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel32.AssignProcessToJobObject.restype = wintypes.BOOL
+    kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+    job = kernel32.CreateJobObjectW(None, None)
+    if not job:
+        return False
+    info = ExtendedLimits()
+    info.BasicLimitInformation.LimitFlags = job_object_limit_process_memory
+    info.ProcessMemoryLimit = limit
+    if not kernel32.SetInformationJobObject(
+        job, job_object_extended_limit_information, ctypes.byref(info), ctypes.sizeof(info)
+    ) or not kernel32.AssignProcessToJobObject(job, kernel32.GetCurrentProcess()):
+        kernel32.CloseHandle(job)
+        return False
+    global _job_handle
+    _job_handle = job
+    return True
+
+
+def _limit_memory(megabytes: int) -> str | None:
+    """Cap this process's memory. Returns the mechanism applied, or None if none was."""
     limit = megabytes * 1024 * 1024
+    if sys.platform == "win32":
+        return "job_object" if _limit_memory_windows(limit) else None
+    if sys.platform == "darwin":
+        return None  # RLIMIT_AS is accepted but not enforced on macOS
+    try:
+        import resource
+    except ImportError:
+        return None
     try:
         resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
     except (ValueError, OSError):
-        pass  # e.g. the hard limit is already lower; keep the stricter one
+        return None  # e.g. the hard limit is already lower; that stricter limit stays
+    return "rlimit_as"
 
 
 def run_parser(job: WorkerJob) -> ParseOutput:

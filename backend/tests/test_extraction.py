@@ -10,6 +10,8 @@ import io
 import logging
 import os
 import socket
+import subprocess
+import sys
 import time
 import warnings
 import zipfile
@@ -540,6 +542,36 @@ def test_extraction_in_a_worker_process(make_service, add_file, tmp_path):
     assert result.status == "succeeded"
     assert "Week 1: Limits" in texts(service, result.id)
     assert list((tmp_path / "work" / "parse").iterdir()) == []  # job folder removed
+
+
+_MEMORY_PROBE = """
+import sys
+sys.path.insert(0, sys.argv[1])
+from app.services.extraction.worker import _limit_memory
+print(_limit_memory(256))
+small = bytearray(16 * 1024 * 1024)
+try:
+    big = bytearray(1024 * 1024 * 1024)
+    print("allocated")
+except MemoryError:
+    print("memory-error")
+"""
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="macOS does not enforce RLIMIT_AS")
+def test_worker_memory_limit_stops_large_allocations():
+    # Run in a throwaway interpreter: the limit cannot be undone once set.
+    backend_root = str(Path(__file__).resolve().parents[1])
+    completed = subprocess.run(
+        [sys.executable, "-I", "-c", _MEMORY_PROBE, backend_root],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    )
+    mechanism, outcome = completed.stdout.split()
+    assert mechanism == ("job_object" if sys.platform == "win32" else "rlimit_as")
+    assert outcome == "memory-error"
 
 
 def test_worker_timeout_kills_the_parse(tmp_path):

@@ -27,7 +27,7 @@ Migration `0002` creates two tables (see `backend/app/models/stored_file.py`):
 | `file_references` | One row per use of a stored file: `file_id` (FK, `ON DELETE RESTRICT`), `owner_type`, `owner_id`, `original_filename`, `declared_mime`, `created_at`. Unique per (file, owner). |
 
 - `owner_type` is one of `resource`, `submission_file`, `user_upload`. It is checked in Python, so adding a type needs no migration. The owner tables arrive with their features.
-- **Content-type boundary:** #29 does no content sniffing. `detected_mime` is always `NULL` and `detected_kind` always `unknown` until intake sniffing and the mismatch checks of spec §5 land with Tier-1 extraction (#30). Declared types and filename extensions are never treated as proof of what a file is, and nothing in the FileStore makes a file "safe".
+- **Content sniffing (#30):** `ingest` classifies new content from its bytes only (`app/services/files/sniff.py`) and records `detected_kind` and `detected_mime`. Comparing that with declared names and types is a separate step, `app/services/files/intake.py` (spec §5 step 3). Declared types and filename extensions are never treated as proof of what a file is, and nothing in the FileStore makes a file "safe". See `docs/EXTRACTION.md`.
 - The source URL and other provenance are not FileStore data. They belong on the owning record (for the importer, `resources.source_url`).
 - No absolute path is stored anywhere. `storage_relpath` is always rebuilt from the hash and cross-checked before use, so a tampered database row cannot point outside the storage folder.
 
@@ -44,6 +44,7 @@ session.commit()
 store.get(file_id)          # -> StoredFileInfo (no absolute paths)
 store.open(file_id)         # -> read-only binary handle; caller closes it
 store.verify(file_id)       # -> VerifyStatus: ok / missing / not_regular_file / size_mismatch / hash_mismatch
+store.local_path(file_id)   # internal: absolute path for the parser worker; never expose it
 store.remove_reference(session, file_id, owner)   # in the caller's transaction
 store.collect_garbage(min_age=timedelta(hours=1)) # -> GcReport
 ```

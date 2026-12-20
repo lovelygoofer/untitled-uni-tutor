@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ApiError, apiGet, apiWrite } from "@/lib/api/client";
 import {
@@ -9,11 +9,15 @@ import {
   createPath,
   deadlinePatch,
   createDeadline,
+  createMutationGate,
+  createRequestVersion,
   deadlineState,
   displayDeadline,
   filterAssignments,
   kinds,
+  persistedEditValues,
   statuses,
+  withRollback,
   type Assignment,
   type Course,
   type Kind,
@@ -24,14 +28,104 @@ const field = "block w-full rounded border border-stone-300 bg-white p-2";
 const button = "rounded border border-stone-300 px-3 py-2 disabled:opacity-50";
 const label = (value: string) => value.replaceAll("_", " ");
 
-function initialDeadline(row: Assignment) {
-  const value = displayDeadline(row.personal_deadline);
-  return value.endsWith("Z") ? value.slice(0, 16) : "";
-}
-
 type Data = { assignments: Assignment[]; courses: Course[] };
 type Load =
   { state: "loading" | "unavailable" | "error"; message?: string } | { state: "ready"; data: Data };
+
+
+function AssignmentEditor({
+  row,
+  busy,
+  mutate,
+}: {
+  row: Assignment;
+  busy: boolean;
+  mutate: (action: () => Promise<unknown>) => Promise<boolean | null>;
+}) {
+  const [draft, setDraft] = useState(() => persistedEditValues(row));
+  const persisted = persistedEditValues(row);
+  const changed = draft.deadline !== persisted.deadline || draft.status !== persisted.status;
+
+  return (
+    <form
+      className="mt-3 space-y-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (busy || !changed) return;
+        void mutate(() =>
+          withRollback(
+            () =>
+              apiWrite(assignmentPath(row.id), "PATCH", {
+                ...(draft.deadline === persisted.deadline ? {} : deadlinePatch(draft.deadline)),
+                completion_status: draft.status,
+              }),
+            () => setDraft(persistedEditValues(row)),
+          ),
+        );
+      }}
+    >
+      <fieldset disabled={busy} className="space-y-2">
+        <legend>Edit personal schedule</legend>
+        <label className="block">
+          Personal deadline (UTC; blank clears)
+          <input
+            name="deadline"
+            type="datetime-local"
+            className={field}
+            value={draft.deadline}
+            onChange={(event) => setDraft((previous) => ({
+              ...previous,
+              deadline: event.target.value,
+            }))}
+          />
+        </label>
+        <label className="block">
+          Completion status
+          <select
+            name="status"
+            value={draft.status}
+            className={field}
+            onChange={(event) => setDraft((previous) => ({
+              ...previous,
+              status: event.target.value as Status,
+            }))}
+          >
+            {statuses.map((item) => (
+              <option key={item} value={item}>
+                {label(item)}
+              </option>
+            ))}
+          </select>
+        </label>
+        {changed ? (
+          <p className="text-sm text-amber-800">Unsaved changes — not yet stored.</p>
+        ) : null}
+        <button type="submit" className={button} disabled={!changed || busy}>
+          Save changes
+        </button>
+        {canDelete(row) ? (
+          <button
+            type="button"
+            className={button}
+            disabled={busy}
+            onClick={() => {
+              if (busy) return;
+              if (
+                window.confirm(
+                  "Delete this personal assignment? This cannot be undone and may remove associated work.",
+                )
+              ) {
+                void mutate(() => apiWrite<void>(assignmentPath(row.id), "DELETE"));
+              }
+            }}
+          >
+            Delete personal assignment
+          </button>
+        ) : null}
+      </fieldset>
+    </form>
+  );
+}
 
 export function AssignmentBoard() {
   const [load, setLoad] = useState<Load>({ state: "loading" });
@@ -40,59 +134,89 @@ export function AssignmentBoard() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [now, setNow] = useState(0);
-  const lock = useRef(false);
+  const gate = useMemo(createMutationGate, []);
+  const requestVersion = useMemo(createRequestVersion, []);
+  const pendingRead = useRef<AbortController | null>(null);
 
-  const refresh = useCallback(async (signal?: AbortSignal) => {
-    try {
-      const [a, c] = await Promise.all([
-        apiGet<{ assignments: Assignment[] }>("/api/assignments", { signal }),
-        apiGet<{ courses: Course[] }>("/api/courses", { signal }),
-      ]);
-      if (!Array.isArray(a.assignments) || !Array.isArray(c.courses)) {
-        throw new Error("Unexpected coursework response.");
-      }
-      if (!signal?.aborted) {
+  const refresh = useCallback(
+    async (afterWrite = false): Promise<boolean> => {
+      if (gate.isBusy() && !afterWrite) return false;
+
+      pendingRead.current?.abort();
+      const controller = new AbortController();
+      pendingRead.current = controller;
+      const token = requestVersion.next();
+
+      try {
+        const [a, c] = await Promise.all([
+          apiGet<{ assignments: Assignment[] }>("/api/assignments", {
+            signal: controller.signal,
+          }),
+          apiGet<{ courses: Course[] }>("/api/courses", { signal: controller.signal }),
+        ]);
+        if (!Array.isArray(a.assignments) || !Array.isArray(c.courses)) {
+          throw new Error("Unexpected coursework response.");
+        }
+        if (controller.signal.aborted || !requestVersion.isCurrent(token)) return false;
         setLoad({ state: "ready", data: { assignments: a.assignments, courses: c.courses } });
         setNow(Date.now());
+        return true;
+      } catch (error) {
+        if (controller.signal.aborted || !requestVersion.isCurrent(token)) return false;
+        const unavailable =
+          error instanceof ApiError && (error.status === 404 || error.status === null);
+        const message = error instanceof Error ? error.message : "Unable to load coursework.";
+        // A failed reload must not erase the last verified server response.
+        setLoad((previous) =>
+          previous.state === "ready"
+            ? previous
+            : { state: unavailable ? "unavailable" : "error", message },
+        );
+        setNotice("Could not refresh coursework: " + message);
+        return false;
+      } finally {
+        if (pendingRead.current === controller) pendingRead.current = null;
       }
-    } catch (error) {
-      if (signal?.aborted) return;
-      const unavailable =
-        error instanceof ApiError && (error.status === 404 || error.status === null);
-      setLoad({
-        state: unavailable ? "unavailable" : "error",
-        message: error instanceof Error ? error.message : "Unable to load coursework.",
-      });
-    }
-  }, []);
+    },
+    [gate, requestVersion],
+  );
 
   useEffect(() => {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => void refresh(controller.signal), 0);
+    const timer = window.setTimeout(() => void refresh(), 0);
     return () => {
       window.clearTimeout(timer);
-      controller.abort();
+      requestVersion.invalidate();
+      pendingRead.current?.abort();
     };
-  }, [refresh]);
+  }, [refresh, requestVersion]);
 
-  async function mutate(action: () => Promise<unknown>) {
-    if (lock.current) return;
-    lock.current = true;
-    setBusy(true);
-    setNotice("");
-    try {
-      await action();
-      setNotice("Change accepted by the backend. Refreshing records.");
-      await refresh();
-    } catch (error) {
-      setNotice(
-        (error instanceof Error ? error.message : "Request failed.") +
-          " Refresh before retrying; the server may have received the change.",
-      );
-    } finally {
-      lock.current = false;
-      setBusy(false);
-    }
+  async function mutate(action: () => Promise<unknown>): Promise<boolean | null> {
+    const result = await gate.run(async () => {
+      requestVersion.invalidate();
+      pendingRead.current?.abort();
+      setBusy(true);
+      setNotice("");
+      try {
+        await action();
+        const reloaded = await refresh(true);
+        setNotice(
+          reloaded
+            ? "Saved and refreshed from the backend."
+            : "The backend accepted the change, but refreshing failed. Use Refresh to verify it.",
+        );
+        return true;
+      } catch (error) {
+        setNotice(
+          "Change not confirmed: " +
+            (error instanceof Error ? error.message : "Request failed.") +
+            " The form was restored to the last server-confirmed values.",
+        );
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    });
+    return result.started ? result.value : null;
   }
 
   if (load.state !== "ready") {
@@ -241,61 +365,12 @@ export function AssignmentBoard() {
                 {row.needs_review ? "Needs review" : "No review flag"}
               </p>
               {row.instructions && <p className="whitespace-pre-wrap">{row.instructions}</p>}
-              <form
+              <AssignmentEditor
                 key={JSON.stringify([row.personal_deadline, row.completion_status])}
-                className="mt-3 space-y-2"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  const data = new FormData(event.currentTarget);
-                  void mutate(() =>
-                    apiWrite(assignmentPath(row.id), "PATCH", {
-                      ...(String(data.get("deadline")) === initialDeadline(row)
-                        ? {}
-                        : deadlinePatch(String(data.get("deadline")))),
-                      completion_status: String(data.get("status")) as Status,
-                    }),
-                  );
-                }}
-              >
-                <fieldset disabled={busy} className="space-y-2">
-                  <legend>Edit personal schedule</legend>
-                  <label className="block">
-                    Personal deadline (UTC; blank clears)
-                    <input
-                      name="deadline"
-                      type="datetime-local"
-                      className={field}
-                      defaultValue={initialDeadline(row)}
-                    />
-                  </label>
-                  <label className="block">
-                    Completion status
-                    <select name="status" defaultValue={row.completion_status} className={field}>
-                      {statuses.map((item) => (
-                        <option key={item} value={item}>
-                          {label(item)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <button type="submit" className={button}>
-                    Save changes
-                  </button>
-                  {canDelete(row) && (
-                    <button
-                      type="button"
-                      className={button}
-                      onClick={() => {
-                        if (window.confirm("Delete this personal assignment?")) {
-                          void mutate(() => apiWrite<void>(assignmentPath(row.id), "DELETE"));
-                        }
-                      }}
-                    >
-                      Delete personal assignment
-                    </button>
-                  )}
-                </fieldset>
-              </form>
+                row={row}
+                busy={busy}
+                mutate={mutate}
+              />
             </li>
           ))}
         </ul>

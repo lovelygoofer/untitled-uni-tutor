@@ -6,6 +6,10 @@ import {
   canDelete,
   createPath,
   createDeadline,
+  createMutationGate,
+  createRequestVersion,
+  persistedEditValues,
+  withRollback,
   deadlinePatch,
   deadlineState,
   displayDeadline,
@@ -51,4 +55,62 @@ test("create omits blank deadline while patch clears it", () => {
     personal_deadline: "2026-12-31T12:00:00.000Z",
   });
   assert.deepEqual(deadlinePatch(""), { clear_deadline: true });
+});
+
+test("overlapping writes are rejected synchronously and the gate releases afterwards", async () => {
+  const gate = createMutationGate();
+  let complete;
+  let calls = 0;
+  const first = gate.run(
+    () =>
+      new Promise((resolve) => {
+        calls += 1;
+        complete = resolve;
+      }),
+  );
+  assert.equal(gate.isBusy(), true);
+  assert.deepEqual(await gate.run(async () => { calls += 1; }), { started: false });
+  assert.equal(calls, 1);
+  complete("saved");
+  assert.deepEqual(await first, { started: true, value: "saved" });
+  assert.equal(gate.isBusy(), false);
+  assert.deepEqual(await gate.run(async () => "next"), { started: true, value: "next" });
+});
+
+test("failed write releases the lock and restores the last persisted edit", async () => {
+  const gate = createMutationGate();
+  const server = {
+    personal_deadline: "2026-12-30T08:00:00Z",
+    completion_status: "not_started",
+  };
+  let draft = { deadline: "2027-01-03T10:00", status: "completed" };
+  await assert.rejects(
+    gate.run(() =>
+      withRollback(
+        async () => {
+          throw new Error("backend rejected deadline");
+        },
+        () => { draft = persistedEditValues(server); },
+      ),
+    ),
+    /backend rejected deadline/,
+  );
+  assert.deepEqual(draft, { deadline: "2026-12-30T08:00", status: "not_started" });
+  assert.equal(gate.isBusy(), false);
+});
+
+test("stale refresh responses cannot replace newer server state", () => {
+  const requests = createRequestVersion();
+  const earlier = requests.next();
+  const latest = requests.next();
+  assert.equal(requests.isCurrent(earlier), false);
+  assert.equal(requests.isCurrent(latest), true);
+  requests.invalidate();
+  assert.equal(requests.isCurrent(latest), false);
+});
+
+test("deletion is allowed only for user records and requires explicit confirmation", () => {
+  assert.equal(canDelete({ source: "user" }), true);
+  assert.equal(canDelete({ source: "provider" }), false);
+  // Confirmation is handled by the UI before the centralized write is invoked.
 });

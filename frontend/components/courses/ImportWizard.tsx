@@ -311,12 +311,10 @@ function ConfirmStep({
 
 function ProgressPanel({
   run,
-  onChange,
   busy,
   onAction,
 }: {
   run: ImportRun;
-  onChange: (r: ImportRun) => void;
   busy: boolean;
   onAction: (action: (id: string) => Promise<ImportRun>, id: string) => Promise<void>;
 }) {
@@ -395,12 +393,10 @@ function RightsLabel({ resource }: { resource: Resource }) {
 
 function InventoryStep({
   run,
-  onSubmitted,
   actionBusy,
   onSelection,
 }: {
   run: ImportRun;
-  onSubmitted: (r: ImportRun) => void;
   actionBusy: boolean;
   onSelection: (id: string, ids: string[]) => Promise<void>;
 }) {
@@ -685,12 +681,13 @@ export function ImportWizard() {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<EditionCandidate[] | null>(null);
   const [resultQuery, setResultQuery] = useState("");
-  const runTracker = useRef(createRequestTracker());
+  const restoreTracker = useRef(createRequestTracker());
+  const pollTracker = useRef(createRequestTracker());
   const actionLock = useRef(createActionLock());
 
   const showRun = useCallback(
     (next: ImportRun) => {
-      runTracker.current.invalidate();
+      pollTracker.current.invalidate();
       setRun(next);
       setPollError(null);
       setRestoreState("ready");
@@ -704,22 +701,22 @@ export function ImportWizard() {
   useEffect(() => {
     if (!runParam) return;
     const controller = new AbortController();
-    const token = runTracker.current.begin();
+    const token = restoreTracker.current.begin();
     getImport(runParam, controller.signal)
       .then((restored) => {
-        if (!runTracker.current.isCurrent(token) || controller.signal.aborted) return;
+        if (!restoreTracker.current.isCurrent(token) || controller.signal.aborted) return;
         setRun(restored);
         setRestoreState("ready");
         setRestoreError(null);
       })
       .catch((error) => {
-        if (!runTracker.current.isCurrent(token) || controller.signal.aborted) return;
+        if (!pollTracker.current.isCurrent(token) || controller.signal.aborted) return;
         setRestoreState(isNotFound(error) ? "not_found" : "error");
         setRestoreError(errorMessage(error));
       });
     return () => {
       controller.abort();
-      runTracker.current.invalidate();
+      restoreTracker.current.invalidate();
     };
   }, [runParam, restoreVersion]);
 
@@ -729,7 +726,7 @@ export function ImportWizard() {
   useEffect(() => {
     if (!runId || !status || !ACTIVE_RUN_STATUSES.includes(status) || actionBusy) return;
     const controller = new AbortController();
-    const token = runTracker.current.begin();
+    const token = pollTracker.current.begin();
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -759,20 +756,20 @@ export function ImportWizard() {
       cancelled = true;
       if (timer) clearTimeout(timer);
       controller.abort();
-      runTracker.current.invalidate();
+      pollTracker.current.invalidate();
     };
   }, [runId, status, actionBusy]);
 
   async function action(fn: (id: string) => Promise<ImportRun>, id: string) {
     if (actionLock.current.isLocked()) return;
-    const token = runTracker.current.begin();
+    pollTracker.current.invalidate();
     setActionBusy(true);
     setActionError(null);
     try {
       await actionLock.current.run(async () => {
         try {
           const result = await fn(id);
-          if (runTracker.current.isCurrent(token)) showRun(result);
+          showRun(result);
         } catch (error) {
           setActionError(errorMessage(error));
         }
@@ -832,7 +829,6 @@ export function ImportWizard() {
         {run.status === "awaiting_selection" ? (
           <InventoryStep
             run={run}
-            onSubmitted={showRun}
             actionBusy={actionBusy}
             onSelection={selection}
           />
@@ -840,7 +836,7 @@ export function ImportWizard() {
           <>
             <ReportPanel run={run} />
             {run.status === "completed_with_errors" ? (
-              <ProgressPanel run={run} onChange={showRun} busy={actionBusy} onAction={action} />
+              <ProgressPanel run={run} busy={actionBusy} onAction={action} />
             ) : null}
           </>
         ) : (

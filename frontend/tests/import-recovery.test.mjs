@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  createActionLock,
+  createPollConnection,
+  createRequestTracker,
+  importAction,
+  isNotFound,
+  recoverableStatuses,
+  searchResultsFor,
+  visibleImportRuns,
+} from "../lib/import-recovery.mjs";
+
+test("recent import history retains all recoverable terminal runs", () => {
+  const runs = ["failed", "cancelled", "interrupted", "completed_with_errors", "completed"].map(
+    (status) => ({ id: status, status }),
+  );
+  assert.deepEqual(visibleImportRuns(runs), runs);
+  for (const status of runs.slice(0, 4).map((run) => run.status)) {
+    assert.equal(recoverableStatuses.has(status), true);
+    assert.equal(importAction(status), "View / retry");
+  }
+  assert.equal(importAction("awaiting_selection"), "Choose downloads");
+});
+
+test("restoration distinguishes missing runs from temporary failures", () => {
+  assert.equal(isNotFound({ status: 404 }), true);
+  assert.equal(isNotFound({ status: 503 }), false);
+  assert.equal(isNotFound(new Error("network offline")), false);
+});
+
+test("stale restoration or polling responses cannot overwrite a newer result", () => {
+  const tracker = createRequestTracker();
+  const old = tracker.begin();
+  const current = tracker.begin();
+  assert.equal(tracker.isCurrent(old), false);
+  assert.equal(tracker.isCurrent(current), true);
+  tracker.invalidate();
+  assert.equal(tracker.isCurrent(current), false);
+});
+
+test("cancel, retry and selection actions cannot overlap", async () => {
+  const gate = createActionLock();
+  let resolve;
+  let calls = 0;
+  const first = gate.run(
+    () =>
+      new Promise((next) => {
+        calls += 1;
+        resolve = next;
+      }),
+  );
+  assert.equal(gate.isLocked(), true);
+  assert.deepEqual(
+    await gate.run(async () => {
+      calls += 1;
+    }),
+    { started: false },
+  );
+  assert.equal(calls, 1);
+  resolve("cancelled");
+  assert.deepEqual(await first, { started: true, value: "cancelled" });
+  assert.equal(gate.isLocked(), false);
+  await assert.rejects(
+    gate.run(async () => {
+      throw new Error("failed");
+    }),
+    /failed/,
+  );
+  assert.equal(gate.isLocked(), false);
+});
+
+test("stale search results are hidden when query changes", () => {
+  const entries = [{ provider_course_uid: "a" }];
+  assert.equal(searchResultsFor("18.02", "18.01", entries), null);
+  assert.equal(searchResultsFor(" 18.01 ", "18.01", entries), entries);
+  assert.equal(searchResultsFor("18.01", "18.01", null), null);
+});
+
+test("poll failure remains visible and a successful poll clears it", () => {
+  const connection = createPollConnection();
+  assert.equal(connection.message(), null);
+  const warning = connection.fail("Backend unavailable");
+  assert.match(warning, /Backend unavailable/);
+  assert.match(connection.message(), /progress may be out of date/);
+  assert.equal(connection.recover(), null);
+  assert.equal(connection.message(), null);
+});
+
+test("navigation invalidates an in-flight mutation result", async () => {
+  const tracker = createRequestTracker();
+  let finish;
+  const deferred = new Promise((resolve) => {
+    finish = resolve;
+  });
+  const token = tracker.begin();
+  const apply = deferred.then(() => tracker.isCurrent(token));
+  tracker.invalidate();
+  finish();
+  assert.equal(await apply, false);
+});

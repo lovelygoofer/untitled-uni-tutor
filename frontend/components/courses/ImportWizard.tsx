@@ -2,12 +2,19 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
 import { Panel } from "@/components/ui/Panel";
 import { StatusIndicator, type StatusTone } from "@/components/ui/StatusIndicator";
 import { errorMessage } from "@/lib/api/client";
+import {
+  createActionLock,
+  createPollConnection,
+  createRequestTracker,
+  isNotFound,
+  searchResultsFor,
+} from "@/lib/import-recovery.mjs";
 import {
   ACTIVE_RUN_STATUSES,
   cancelImport,
@@ -108,23 +115,52 @@ function EditionCard({
   );
 }
 
-function SearchStep({ onChoose }: { onChoose: (e: EditionCandidate) => void }) {
-  const [query, setQuery] = useState("");
+function SearchStep({
+  onChoose,
+  query,
+  onQueryChange,
+  results,
+  resultQuery,
+  onResults,
+}: {
+  onChoose: (e: EditionCandidate) => void;
+  query: string;
+  onQueryChange: (query: string) => void;
+  results: EditionCandidate[] | null;
+  resultQuery: string;
+  onResults: (query: string, results: EditionCandidate[]) => void;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [results, setResults] = useState<EditionCandidate[] | null>(null);
+  const tracker = useRef(createRequestTracker());
+  const controller = useRef<AbortController | null>(null);
+  const matched = searchResultsFor(query, resultQuery, results);
+
+  useEffect(() => {
+    const requestTracker = tracker.current;
+    return () => {
+      requestTracker.invalidate();
+      controller.current?.abort();
+    };
+  }, []);
 
   async function search(event: React.FormEvent) {
     event.preventDefault();
-    if (!query.trim()) return;
+    if (!query.trim() || busy) return;
+    const requested = query.trim();
+    const version = tracker.current.begin();
+    controller.current?.abort();
+    const nextController = new AbortController();
+    controller.current = nextController;
     setBusy(true);
     setError(null);
     try {
-      setResults((await searchOcw(query.trim())).candidates);
-    } catch (e) {
-      setError(errorMessage(e));
+      const response = await searchOcw(requested, nextController.signal);
+      if (tracker.current.isCurrent(version)) onResults(requested, response.candidates);
+    } catch (error) {
+      if (tracker.current.isCurrent(version)) setError(errorMessage(error));
     } finally {
-      setBusy(false);
+      if (tracker.current.isCurrent(version)) setBusy(false);
     }
   }
 
@@ -137,7 +173,12 @@ function SearchStep({ onChoose }: { onChoose: (e: EditionCandidate) => void }) {
         <input
           id="ocw-query"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(event) => {
+            tracker.current.invalidate();
+            controller.current?.abort();
+            setBusy(false);
+            onQueryChange(event.target.value);
+          }}
           placeholder="18.01, single variable calculus, or https://ocw.mit.edu/courses/…"
           className="min-w-64 flex-1 rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-stone-500 focus:outline-none"
         />
@@ -146,21 +187,27 @@ function SearchStep({ onChoose }: { onChoose: (e: EditionCandidate) => void }) {
         </PrimaryButton>
       </form>
       {busy ? (
-        <p className="mt-3 text-sm text-stone-500">
-          Searching OpenCourseWare politely (one request per second); this can take up to 20 seconds
-          the first time.
+        <p role="status" className="mt-3 text-sm text-stone-500">
+          Searching OpenCourseWare politely. Initial results may take up to a minute.
         </p>
       ) : null}
       <ErrorNote message={error} />
-      {results && results.length === 0 ? (
+      {matched && matched.length === 0 ? (
         <p className="mt-4 text-sm text-stone-600">
-          No course matched. Try the course number (e.g. 6.0001) or paste the course address.
+          No course matched. Try the course number or paste the course address.
         </p>
       ) : null}
-      {results && results.length > 0 ? (
+      {matched && matched.length > 0 ? (
         <ul className="mt-4 space-y-3">
-          {results.map((r) => (
-            <EditionCard key={r.provider_course_uid} edition={r} onChoose={onChoose} />
+          {matched.map((edition) => (
+            <EditionCard
+              key={edition.provider_course_uid}
+              edition={edition}
+              onChoose={(choice) => {
+                if (searchResultsFor(query, resultQuery, results)?.includes(choice))
+                  onChoose(choice);
+              }}
+            />
           ))}
         </ul>
       ) : null}
@@ -180,18 +227,23 @@ function ConfirmStep({
   onStarted: (run: ImportRun) => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const actionLock = useRef(createActionLock());
   const [fullScan, setFullScan] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function confirm() {
+    if (actionLock.current.isLocked()) return;
     setBusy(true);
     setError(null);
-    try {
-      onStarted(await startImport(edition, fullScan));
-    } catch (e) {
-      setError(errorMessage(e));
-      setBusy(false);
-    }
+    await actionLock.current.run(async () => {
+      try {
+        onStarted(await startImport(edition, fullScan));
+      } catch (error) {
+        setError(errorMessage(error));
+      } finally {
+        setBusy(false);
+      }
+    });
   }
 
   return (
@@ -260,7 +312,15 @@ function ConfirmStep({
 
 // ---------------------------------------------------------------- progress
 
-function ProgressPanel({ run, onChange }: { run: ImportRun; onChange: (r: ImportRun) => void }) {
+function ProgressPanel({
+  run,
+  busy,
+  onAction,
+}: {
+  run: ImportRun;
+  busy: boolean;
+  onAction: (action: (id: string) => Promise<ImportRun>, id: string) => Promise<void>;
+}) {
   const [error, setError] = useState<string | null>(null);
   const { phase = "queued", done = 0, total = 0 } = run.progress;
   const percent = total > 0 ? Math.round((done / total) * 100) : null;
@@ -269,9 +329,9 @@ function ProgressPanel({ run, onChange }: { run: ImportRun; onChange: (r: Import
   async function act(fn: (id: string) => Promise<ImportRun>) {
     setError(null);
     try {
-      onChange(await fn(run.id));
-    } catch (e) {
-      setError(errorMessage(e));
+      await onAction(fn, run.id);
+    } catch (error) {
+      setError(errorMessage(error));
     }
   }
 
@@ -311,9 +371,13 @@ function ProgressPanel({ run, onChange }: { run: ImportRun; onChange: (r: Import
       ) : null}
       <ErrorNote message={error} />
       <div className="mt-4 flex gap-2">
-        {active ? <Button onClick={() => act(cancelImport)}>Cancel</Button> : null}
+        {active ? (
+          <Button disabled={busy} onClick={() => void act(cancelImport)}>
+            Cancel
+          </Button>
+        ) : null}
         {["failed", "interrupted", "cancelled", "completed_with_errors"].includes(run.status) ? (
-          <Button onClick={() => act(retryImport)}>
+          <Button disabled={busy} onClick={() => void act(retryImport)}>
             {run.status === "completed_with_errors" ? "Retry failed downloads" : "Retry / resume"}
           </Button>
         ) : null}
@@ -334,36 +398,53 @@ function RightsLabel({ resource }: { resource: Resource }) {
 
 function InventoryStep({
   run,
-  onSubmitted,
+  actionBusy,
+  onSelection,
 }: {
   run: ImportRun;
-  onSubmitted: (r: ImportRun) => void;
+  actionBusy: boolean;
+  onSelection: (id: string, ids: string[]) => Promise<void>;
 }) {
   const [resources, setResources] = useState<Resource[] | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [showLinks, setShowLinks] = useState(false);
+  const [loadVersion, setLoadVersion] = useState(0);
+  const inventoryTracker = useRef(createRequestTracker());
+  const selectionLock = useRef(createActionLock());
 
   useEffect(() => {
-    let cancelled = false;
+    const tracker = inventoryTracker.current;
+    const version = tracker.begin();
     getInventory(run.id)
-      .then((inv) => {
-        if (cancelled) return;
-        setResources(inv.resources);
+      .then((inventory) => {
+        if (!tracker.isCurrent(version)) return;
+        setResources(inventory.resources);
+        setError(null);
         setSelected(
           new Set(
-            inv.resources
-              .filter((r) => r.proposed_action === "download" && r.download_status === "selected")
-              .map((r) => r.id),
+            inventory.resources
+              .filter(
+                (resource) =>
+                  resource.proposed_action === "download" &&
+                  resource.download_status === "selected",
+              )
+              .map((resource) => resource.id),
           ),
         );
       })
-      .catch((e) => !cancelled && setError(errorMessage(e)));
-    return () => {
-      cancelled = true;
-    };
-  }, [run.id]);
+      .catch((error) => {
+        if (tracker.isCurrent(version)) setError(errorMessage(error));
+      });
+    return () => tracker.invalidate();
+  }, [run.id, loadVersion]);
+
+  function retryInventory() {
+    setError(null);
+    setResources(null);
+    setLoadVersion((value) => value + 1);
+  }
 
   const groups = useMemo(() => {
     const map = new Map<string, Resource[]>();
@@ -410,14 +491,18 @@ function InventoryStep({
   }
 
   async function submit() {
+    if (actionBusy || selectionLock.current.isLocked()) return;
     setBusy(true);
     setError(null);
-    try {
-      onSubmitted(await submitSelection(run.id, [...selected]));
-    } catch (e) {
-      setError(errorMessage(e));
-      setBusy(false);
-    }
+    await selectionLock.current.run(async () => {
+      try {
+        await onSelection(run.id, [...selected]);
+      } catch (error) {
+        setError(errorMessage(error));
+      } finally {
+        setBusy(false);
+      }
+    });
   }
 
   return (
@@ -463,6 +548,7 @@ function InventoryStep({
                       <button
                         type="button"
                         className="text-xs text-stone-600 underline"
+                        disabled={busy || actionBusy}
                         onClick={() => toggleGroup(items, !allOn)}
                       >
                         {allOn ? "Select none" : "Select all"}
@@ -476,7 +562,7 @@ function InventoryStep({
                           type="checkbox"
                           aria-label={`Download ${r.title}`}
                           className="mt-1"
-                          disabled={r.proposed_action !== "download"}
+                          disabled={busy || actionBusy || r.proposed_action !== "download"}
                           checked={selected.has(r.id) || r.proposed_action === "downloaded"}
                           onChange={() => toggle(r.id)}
                         />
@@ -509,8 +595,8 @@ function InventoryStep({
             })}
           </div>
           <div className="sticky bottom-0 mt-5 flex flex-wrap items-center gap-3 border-t border-stone-200 bg-white pt-4">
-            <PrimaryButton onClick={submit} disabled={busy}>
-              {busy
+            <PrimaryButton onClick={submit} disabled={busy || actionBusy || resources === null}>
+              {busy || actionBusy
                 ? "Starting downloads…"
                 : selected.size
                   ? `Download ${selected.size} file${selected.size === 1 ? "" : "s"}`
@@ -523,6 +609,11 @@ function InventoryStep({
         </>
       ) : null}
       <ErrorNote message={error} />
+      {error ? (
+        <Button disabled={busy || actionBusy} onClick={retryInventory}>
+          Retry loading inventory
+        </Button>
+      ) : null}
     </Panel>
   );
 }
@@ -587,57 +678,176 @@ export function ImportWizard() {
   const runParam = params.get("run");
   const [edition, setEdition] = useState<EditionCandidate | null>(null);
   const [run, setRun] = useState<ImportRun | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
+  const [restoreState, setRestoreState] = useState<"loading" | "ready" | "not_found" | "error">(
+    runParam ? "loading" : "ready",
+  );
+  const [restoreVersion, setRestoreVersion] = useState(0);
+  const [pollError, setPollError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionBusy, setActionBusy] = useState(false);
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<EditionCandidate[] | null>(null);
+  const [resultQuery, setResultQuery] = useState("");
+  const restoreTracker = useRef(createRequestTracker());
+  const pollTracker = useRef(createRequestTracker());
+  const pollConnection = useRef(createPollConnection());
+  const actionLock = useRef(createActionLock());
 
   const showRun = useCallback(
     (next: ImportRun) => {
+      pollTracker.current.invalidate();
       setRun(next);
-      if (next.id !== runParam) router.replace(`/courses/import?run=${next.id}`);
+      setPollError(null);
+      setRestoreState("ready");
+      setRestoreError(null);
+      if (next.id !== runParam)
+        router.replace(`/courses/import?run=${encodeURIComponent(next.id)}`);
     },
     [router, runParam],
   );
 
-  // Load the run named in the address (e.g. after a page reload).
-  useEffect(() => {
-    if (!runParam || run?.id === runParam) return;
-    getImport(runParam)
-      .then(setRun)
-      .catch((e) => setLoadError(errorMessage(e)));
-  }, [runParam, run?.id]);
-
-  // Poll while the worker is busy.
-  const status = run?.status;
+  // An already-loaded run must not be replaced by a redundant, potentially older GET.
   const runId = run?.id;
+  // Navigating directly to a run or refreshing its URL restores that exact run.
   useEffect(() => {
-    if (!runId || !status || !ACTIVE_RUN_STATUSES.includes(status)) return;
+    if (!runParam || runId === runParam) return;
     const controller = new AbortController();
-    const timer = setInterval(() => {
-      getImport(runId, controller.signal)
-        .then(setRun)
-        .catch(() => undefined);
-    }, POLL_MS);
+    const tracker = restoreTracker.current;
+    const token = tracker.begin();
+    getImport(runParam, controller.signal)
+      .then((restored) => {
+        if (!tracker.isCurrent(token) || controller.signal.aborted) return;
+        setRun(restored);
+        setRestoreState("ready");
+        setRestoreError(null);
+      })
+      .catch((error) => {
+        if (!tracker.isCurrent(token) || controller.signal.aborted) return;
+        setRestoreState(isNotFound(error) ? "not_found" : "error");
+        setRestoreError(errorMessage(error));
+      });
     return () => {
-      clearInterval(timer);
       controller.abort();
+      tracker.invalidate();
     };
-  }, [runId, status]);
+  }, [runParam, restoreVersion, runId]);
 
-  if (loadError) return <ErrorNote message={loadError} />;
+  // Sequential polling: wait for each response before scheduling another request.
+  const status = run?.status;
+  useEffect(() => {
+    if (!runId || !status || !ACTIVE_RUN_STATUSES.includes(status) || actionBusy) return;
+    const controller = new AbortController();
+    const tracker = pollTracker.current;
+    const token = tracker.begin();
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    async function poll() {
+      try {
+        const updated = await getImport(runId!, controller.signal);
+        if (!cancelled && tracker.isCurrent(token)) {
+          setRun(updated);
+          setPollError(pollConnection.current.recover());
+        }
+      } catch (error) {
+        if (!cancelled && tracker.isCurrent(token)) {
+          setPollError(pollConnection.current.fail(errorMessage(error)));
+        }
+      } finally {
+        if (!cancelled && tracker.isCurrent(token)) {
+          timer = setTimeout(() => void poll(), POLL_MS);
+        }
+      }
+    }
+    timer = setTimeout(() => void poll(), POLL_MS);
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      controller.abort();
+      tracker.invalidate();
+    };
+  }, [runId, status, actionBusy]);
+
+  async function action(fn: (id: string) => Promise<ImportRun>, id: string) {
+    if (actionLock.current.isLocked()) return;
+    pollTracker.current.invalidate();
+    // Navigation to another run invalidates any result from this in-flight action.
+    const token = restoreTracker.current.begin();
+    setActionBusy(true);
+    setActionError(null);
+    try {
+      await actionLock.current.run(async () => {
+        try {
+          const result = await fn(id);
+          if (restoreTracker.current.isCurrent(token)) showRun(result);
+        } catch (error) {
+          if (restoreTracker.current.isCurrent(token)) setActionError(errorMessage(error));
+        }
+      });
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function selection(id: string, ids: string[]) {
+    await action((currentId) => submitSelection(currentId, ids), id);
+  }
+
+  if (runParam && (restoreState !== "ready" || run?.id !== runParam)) {
+    return (
+      <Panel title="Restore import" icon="refresh">
+        {restoreState === "loading" || (restoreState === "ready" && run?.id !== runParam) ? (
+          <p role="status">Loading the saved import run…</p>
+        ) : (
+          <>
+            <ErrorNote
+              message={
+                restoreState === "not_found"
+                  ? "This import run was not found."
+                  : (restoreError ?? "Could not restore this import run.")
+              }
+            />
+            <div className="mt-3 flex flex-wrap gap-3">
+              <Button
+                onClick={() => {
+                  setRestoreState("loading");
+                  setRestoreVersion((version) => version + 1);
+                }}
+              >
+                Retry loading
+              </Button>
+              <Link href="/courses" className="text-sm underline">
+                Return to My Courses
+              </Link>
+            </div>
+          </>
+        )}
+      </Panel>
+    );
+  }
 
   if (run) {
     return (
       <div className="space-y-6">
+        <ErrorNote message={pollError} />
+        <ErrorNote message={actionError} />
+        {pollError ? (
+          <Button disabled={actionBusy} onClick={() => void action(getImport, run.id)}>
+            Check status now
+          </Button>
+        ) : null}
         {run.status === "awaiting_selection" ? (
-          <InventoryStep run={run} onSubmitted={showRun} />
+          <InventoryStep run={run} actionBusy={actionBusy} onSelection={selection} />
         ) : ["completed", "completed_with_errors"].includes(run.status) && run.report.downloads ? (
           <>
             <ReportPanel run={run} />
             {run.status === "completed_with_errors" ? (
-              <ProgressPanel run={run} onChange={showRun} />
+              <ProgressPanel run={run} busy={actionBusy} onAction={action} />
             ) : null}
           </>
         ) : (
-          <ProgressPanel run={run} onChange={showRun} />
+          <ProgressPanel run={run} busy={actionBusy} onAction={action} />
         )}
       </div>
     );
@@ -646,6 +856,16 @@ export function ImportWizard() {
   return edition ? (
     <ConfirmStep edition={edition} onBack={() => setEdition(null)} onStarted={showRun} />
   ) : (
-    <SearchStep onChoose={setEdition} />
+    <SearchStep
+      query={query}
+      onQueryChange={setQuery}
+      results={results}
+      resultQuery={resultQuery}
+      onResults={(submitted, candidates) => {
+        setResultQuery(submitted);
+        setResults(candidates);
+      }}
+      onChoose={setEdition}
+    />
   );
 }

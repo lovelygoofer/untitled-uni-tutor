@@ -1,5 +1,8 @@
+import Link from "next/link";
+
+import { CourseDirectory } from "@/components/courses/CourseDirectory";
+import { StudyOverview } from "@/components/courses/StudyOverview";
 import { SystemStatus } from "@/components/system/SystemStatus";
-import { EmptyState } from "@/components/ui/EmptyState";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
 
@@ -8,24 +11,22 @@ export default function DashboardPage() {
     <>
       <PageHeader
         title="Dashboard"
-        description="An overview of your courses, upcoming work and progress. It fills in as you import courses."
+        description="Your local study workspace, upcoming work and progress."
       />
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="space-y-6">
-          <Panel title="Courses" icon="courses" headingId="courses-heading">
-            <EmptyState
-              icon="courses"
-              title="No courses yet"
-              description="Your workspace is ready. Importing a course from MIT OpenCourseWare is the next feature being built; imported courses will be listed here."
-            />
+          <Panel
+            title="Courses"
+            icon="courses"
+            action={
+              <Link href="/courses" className="text-sm text-stone-600 underline">
+                My Courses
+              </Link>
+            }
+          >
+            <CourseDirectory state={{ status: "unavailable" }} />
           </Panel>
-          <Panel title="Upcoming deadlines" icon="calendar" headingId="deadlines-heading">
-            <EmptyState
-              icon="calendar"
-              title="Nothing scheduled"
-              description="Deadlines from your courses and your personal schedule will appear here."
-            />
-          </Panel>
+          <StudyOverview />
         </div>
         <aside>
           <SystemStatus />

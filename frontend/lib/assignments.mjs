@@ -54,3 +54,67 @@ export function createPath(id) {
 export function canDelete(row) {
   return row.source === "user";
 }
+
+/** A synchronous admission gate: a second action never starts while one is pending. */
+export function createMutationGate() {
+  let busy = false;
+  return {
+    isBusy() {
+      return busy;
+    },
+    async run(action) {
+      if (busy) return { started: false };
+      busy = true;
+      try {
+        return { started: true, value: await action() };
+      } finally {
+        busy = false;
+      }
+    },
+  };
+}
+
+/** Invalidate old reads before applying a newer response or starting a write. */
+export function createRequestVersion() {
+  let version = 0;
+  return {
+    next() {
+      return ++version;
+    },
+    invalidate() {
+      version += 1;
+    },
+    isCurrent(token) {
+      return token === version;
+    },
+  };
+}
+
+/** Input values always derive from the last server-confirmed assignment. */
+export function persistedEditValues(row) {
+  const value = displayDeadline(row.personal_deadline);
+  return {
+    deadline: value.endsWith("Z") ? value.slice(0, 16) : "",
+    status: row.completion_status,
+  };
+}
+
+/** Revert a controlled edit when its write fails, without losing the server error. */
+export async function withRollback(action, rollback) {
+  try {
+    return await action();
+  } catch (error) {
+    rollback();
+    throw error;
+  }
+}
+
+/** The confirmation step is only reachable for records created by the user. */
+export function confirmDelete(row, confirm) {
+  return (
+    canDelete(row) &&
+    confirm(
+      "Delete this personal assignment? This cannot be undone and may remove associated work.",
+    )
+  );
+}

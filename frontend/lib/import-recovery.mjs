@@ -56,3 +56,24 @@ export function searchResultsFor(query, resultQuery, results) {
 export function isNotFound(error) {
   return error != null && typeof error === "object" && error.status === 404;
 }
+
+/** Connection failures stay visible until a successful status response confirms recovery. */
+export function createPollConnection() {
+  let message = null;
+  return {
+    fail(reason) {
+      message =
+        "Connection to the importer was lost: " +
+        reason +
+        ". The displayed progress may be out of date.";
+      return message;
+    },
+    recover() {
+      message = null;
+      return message;
+    },
+    message() {
+      return message;
+    },
+  };
+}

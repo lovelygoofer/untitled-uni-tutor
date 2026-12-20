@@ -1,6 +1,7 @@
 """FastAPI application entry point.
 
-Run from the ``backend`` folder with:  uvicorn app.main:app --reload
+Run from the ``backend`` folder with:  python -m app
+(or, for development, ``uvicorn app.main:app --reload``; both listen on 127.0.0.1).
 """
 
 from collections.abc import AsyncIterator
@@ -13,6 +14,7 @@ from starlette.concurrency import run_in_threadpool
 from app.api.router import api_router
 from app.core.config import APP_NAME, APP_VERSION, Settings, get_settings
 from app.core.errors import register_exception_handlers
+from app.core.security import LocalApiGuard
 from app.services.files.startup import (
     collect_garbage_at_startup,
     sweep_parse_workspaces_at_startup,
@@ -41,9 +43,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
+        allow_headers=["Content-Type", "X-Requested-With", "Accept"],
     )
+    # Outermost: reject foreign Host headers and unprotected unsafe requests first (U5).
+    app.add_middleware(LocalApiGuard, port=settings.port, allowed_origins=settings.cors_origin_list)
     register_exception_handlers(app)
     app.include_router(api_router)
     return app

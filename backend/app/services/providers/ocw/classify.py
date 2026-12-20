@@ -143,12 +143,26 @@ def html_to_text(html: str | None, *, limit: int = 20000) -> str | None:
     return text[:limit] or None
 
 
+_SOLUTION_WORD = re.compile(r"\bsol(ution)?s?\b|\banswers?\b|sol\.pdf$|sol$", re.IGNORECASE)
+
+
 def category_for(lrts: Iterable[str], title: str, filename: str) -> tuple[str, str]:
-    """Return ``(category, source)``; source is ``provider`` or ``heuristic``."""
-    for lrt in lrts:
-        category = CATEGORY_BY_LRT.get(lrt.strip().lower())
-        if category:
-            return category, "provider"
+    """Return ``(category, source)``; source is ``provider`` or ``heuristic``.
+
+    OCW often tags a solution with both "Exams" and "Exam Solutions", so a solution
+    type wins over its problem type, and a title that says "solutions" turns a
+    problem category into the matching solution category.
+    """
+    mapped = [CATEGORY_BY_LRT.get(lrt.strip().lower()) for lrt in lrts]
+    mapped = [c for c in mapped if c]
+    if mapped:
+        for c in mapped:
+            if c in SOLUTION_CATEGORIES:
+                return c, "provider"
+        category = mapped[0]
+        if category in SOLUTION_FOR and _SOLUTION_WORD.search(f"{title} {filename}"):
+            return SOLUTION_FOR[category], "heuristic"
+        return category, "provider"
     hay = f"{title} {filename}".lower()
     if re.search(r"syllabus", hay):
         return "syllabus", "heuristic"
@@ -237,6 +251,13 @@ def _stem(resource: ParsedResource) -> str:
     return _PRB.sub("", name)
 
 
+_TITLE_SOL = re.compile(r"\b(sol(ution)?s?|answers?|answer key|key)\b(\s*\d+)?", re.IGNORECASE)
+
+
+def _title_stem(title: str) -> str:
+    return " ".join(_TITLE_SOL.sub(" ", title.lower()).replace("problems", " ").split())
+
+
 def _natural_key(text: str) -> list[Any]:
     return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", text.lower())]
 
@@ -271,6 +292,13 @@ def pair_assignments(resources: list[ParsedResource]) -> list[ParsedAssignment]:
                 by_name = [s for s in solutions if s.uid not in used and _stem(s) == stem]
                 if len(by_name) == 1:
                     solution, source = by_name[0], "heuristic"
+            if solution is None:
+                title = _title_stem(problem.title)
+                by_title = [
+                    s for s in solutions if s.uid not in used and _title_stem(s.title) == title
+                ]
+                if by_title:
+                    solution, source = by_title[0], "heuristic"
             if solution is not None:
                 used.add(solution.uid)
             assignments.append(

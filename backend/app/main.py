@@ -46,7 +46,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
         allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
-        allow_headers=["Content-Type", "X-Requested-With", "Accept"],
+        allow_headers=["Content-Type", "X-Requested-With", "X-File-Type", "Accept"],
     )
     # Outermost: reject foreign Host headers and unprotected unsafe requests first (U5).
     app.add_middleware(LocalApiGuard, port=settings.port, allowed_origins=settings.cors_origin_list)

@@ -22,12 +22,13 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings
 from app.db.types import utc_now
 from app.models.course import Assignment, Course, ImportRun, Resource, SyllabusItem
+from app.models.submission import Submission
 from app.services.files.store import FileStore
 from app.services.files.types import FileOwnerRef
 from app.services.net.safe_http import FetchError, SafeFetcher, UrlPolicy
@@ -380,6 +381,22 @@ class ImportService:
                 solution = res_by_uid.get(pa.solution_uid or "")
                 if solution is not None:
                     solution.assignment_id = asg.id
+
+            # Suggestions the source no longer supports go away unless the user used them.
+            current = {pa.provider_key for pa in parsed.assignments}
+            for key, asg in existing_asg.items():
+                if key in current or key.startswith("user:"):
+                    continue
+                touched = asg.completion_status != "not_started" or session.scalar(
+                    select(func.count()).where(Submission.assignment_id == asg.id)
+                )
+                if touched:
+                    asg.needs_review = True
+                    continue
+                for res in res_by_uid.values():
+                    if res.assignment_id == asg.id:
+                        res.assignment_id = None
+                session.delete(asg)
 
             run.status = "awaiting_selection"
             run.progress = {**run.progress, "phase": "awaiting_selection"}

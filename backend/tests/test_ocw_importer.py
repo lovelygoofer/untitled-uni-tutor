@@ -449,3 +449,35 @@ def test_interrupted_runs_are_marked_and_resumable(service, factory):
     statuses = {i["title"]: i["status"] for i in resumed.report["items"]}
     assert statuses["Missing File"] == "unavailable"
     assert statuses["Problem Set 1"] == "downloaded"
+
+
+def test_solutions_tagged_as_exams_are_paired_not_suggested_as_assignments():
+    from app.services.providers.base import ParsedResource
+    from app.services.providers.ocw.classify import category_for, pair_assignments
+
+    def res(name, title, lrts):
+        category, source = category_for(lrts, title, f"{name}.pdf")
+        return ParsedResource(
+            uid=name,
+            title=title,
+            kind="document",
+            category=category,
+            category_source=source,
+            original_url=f"{BASE}/courses/{SLUG}/resources/{name}/",
+            source_file_url=f"{BASE}/courses/{SLUG}/{'b' * 32}_{name}.pdf",
+            parent_uid="exams-page",
+        )
+
+    # Shapes seen on real OCW pages: every exam on one page, solutions tagged twice.
+    items = [
+        res("exam1", "Exam 1", ["Exams"]),
+        res("exam1sol", "Exam 1 Solutions", ["Exams", "Exam Solutions"]),
+        res("exam2", "Exam 2", ["Exams"]),
+        res("exam2sol", "Exam 2 Solutions", ["Exams", "Exam Solutions"]),
+        res("pe1sol", "Practice Exam 1 Solutions", ["Exams"]),
+        res("ps1", "Problem Set 1", ["Problem Sets"]),
+    ]
+    assert items[1].category == "exam_solution"
+    assert items[4].category == "exam_solution"  # title says solutions
+    pairs = {a.title: a.solution_uid for a in pair_assignments(items)}
+    assert pairs == {"Exam 1": "exam1sol", "Exam 2": "exam2sol", "Problem Set 1": None}

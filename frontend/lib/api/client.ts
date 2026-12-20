@@ -119,6 +119,8 @@ async function apiRequest<T>(
     });
   }
 
+  if (response.status === 204) return undefined as T;
+
   let responseBody: unknown;
   try {
     responseBody = await response.json();

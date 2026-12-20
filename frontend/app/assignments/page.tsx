@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { EmptyState } from "@/components/ui/EmptyState";
+import { AssignmentBoard } from "@/components/assignments/AssignmentBoard";
 import { PageHeader } from "@/components/ui/PageHeader";
 
 export const metadata: Metadata = { title: "Assignments" };
@@ -10,14 +10,9 @@ export default function AssignmentsPage() {
     <>
       <PageHeader
         title="Assignments"
-        description="Problem sets and other coursework across your courses."
+        description="Manage coursework and personal deadlines across imported courses."
       />
-      <EmptyState
-        framed
-        icon="assignments"
-        title="No assignments"
-        description="Assignments come from imported courses, so there is nothing to show yet."
-      />
+      <AssignmentBoard />
     </>
   );
 }

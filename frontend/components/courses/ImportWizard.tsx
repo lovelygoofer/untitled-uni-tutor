@@ -137,8 +137,9 @@ function SearchStep({
   const matched = searchResultsFor(query, resultQuery, results);
 
   useEffect(() => {
+    const requestTracker = tracker.current;
     return () => {
-      tracker.current.invalidate();
+      requestTracker.invalidate();
       controller.current?.abort();
     };
   }, []);
@@ -411,10 +412,11 @@ function InventoryStep({
   const selectionLock = useRef(createActionLock());
 
   useEffect(() => {
-    const version = inventoryTracker.current.begin();
+    const tracker = inventoryTracker.current;
+    const version = tracker.begin();
     getInventory(run.id)
       .then((inventory) => {
-        if (!inventoryTracker.current.isCurrent(version)) return;
+        if (!tracker.isCurrent(version)) return;
         setResources(inventory.resources);
         setError(null);
         setSelected(
@@ -428,9 +430,9 @@ function InventoryStep({
         );
       })
       .catch((error) => {
-        if (inventoryTracker.current.isCurrent(version)) setError(errorMessage(error));
+        if (tracker.isCurrent(version)) setError(errorMessage(error));
       });
-    return () => inventoryTracker.current.invalidate();
+    return () => tracker.invalidate();
   }, [run.id, loadVersion]);
 
   function retryInventory() {
@@ -705,22 +707,23 @@ export function ImportWizard() {
   useEffect(() => {
     if (!runParam || runId === runParam) return;
     const controller = new AbortController();
-    const token = restoreTracker.current.begin();
+    const tracker = restoreTracker.current;
+    const token = tracker.begin();
     getImport(runParam, controller.signal)
       .then((restored) => {
-        if (!restoreTracker.current.isCurrent(token) || controller.signal.aborted) return;
+        if (!tracker.isCurrent(token) || controller.signal.aborted) return;
         setRun(restored);
         setRestoreState("ready");
         setRestoreError(null);
       })
       .catch((error) => {
-        if (!restoreTracker.current.isCurrent(token) || controller.signal.aborted) return;
+        if (!tracker.isCurrent(token) || controller.signal.aborted) return;
         setRestoreState(isNotFound(error) ? "not_found" : "error");
         setRestoreError(errorMessage(error));
       });
     return () => {
       controller.abort();
-      restoreTracker.current.invalidate();
+      tracker.invalidate();
     };
   }, [runParam, restoreVersion, runId]);
 
@@ -729,23 +732,24 @@ export function ImportWizard() {
   useEffect(() => {
     if (!runId || !status || !ACTIVE_RUN_STATUSES.includes(status) || actionBusy) return;
     const controller = new AbortController();
-    const token = pollTracker.current.begin();
+    const tracker = pollTracker.current;
+    const token = tracker.begin();
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     async function poll() {
       try {
         const updated = await getImport(runId!, controller.signal);
-        if (!cancelled && pollTracker.current.isCurrent(token)) {
+        if (!cancelled && tracker.isCurrent(token)) {
           setRun(updated);
           setPollError(pollConnection.current.recover());
         }
       } catch (error) {
-        if (!cancelled && pollTracker.current.isCurrent(token)) {
+        if (!cancelled && tracker.isCurrent(token)) {
           setPollError(pollConnection.current.fail(errorMessage(error)));
         }
       } finally {
-        if (!cancelled && pollTracker.current.isCurrent(token)) {
+        if (!cancelled && tracker.isCurrent(token)) {
           timer = setTimeout(() => void poll(), POLL_MS);
         }
       }
@@ -755,7 +759,7 @@ export function ImportWizard() {
       cancelled = true;
       if (timer) clearTimeout(timer);
       controller.abort();
-      pollTracker.current.invalidate();
+      tracker.invalidate();
     };
   }, [runId, status, actionBusy]);
 

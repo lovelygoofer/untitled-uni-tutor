@@ -5,7 +5,19 @@ Import every model module here so ``Base.metadata`` knows about all tables
 """
 
 from app.models.audit_event import AuditEvent
+from app.models.course import Assignment, Course, ImportRun, Resource, SyllabusItem
 from app.models.extraction import Extraction, ExtractionBlock
 from app.models.stored_file import FileReference, StoredFile
 
-__all__ = ["AuditEvent", "Extraction", "ExtractionBlock", "FileReference", "StoredFile"]
+__all__ = [
+    "Assignment",
+    "AuditEvent",
+    "Course",
+    "Extraction",
+    "ExtractionBlock",
+    "FileReference",
+    "ImportRun",
+    "Resource",
+    "StoredFile",
+    "SyllabusItem",
+]

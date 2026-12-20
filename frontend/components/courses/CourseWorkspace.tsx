@@ -19,10 +19,12 @@ import {
   patchSyllabusItem,
   refreshCourse,
   resourceFileUrl,
+  type Assignment,
   type CourseWorkspace as Workspace,
   type Resource,
   type SyllabusItem,
 } from "@/lib/api/courses";
+import { createMutationGate } from "@/lib/assignments.mjs";
 import { safeSourceUrl, sections } from "@/lib/workspace.mjs";
 
 type Tab = (typeof sections)[number]["id"];
@@ -138,14 +140,20 @@ function SyllabusRow({
 }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const gate = useMemo(() => createMutationGate(), []);
+  const [pending, setPending] = useState(false);
   const done = item.completion_status === "completed";
 
   async function update(body: Parameters<typeof patchSyllabusItem>[1]) {
+    if (gate.isBusy()) return;
+    setPending(true);
     setError(null);
     try {
-      onChange(await patchSyllabusItem(item.id, body));
+      await gate.run(async () => onChange(await patchSyllabusItem(item.id, body)));
     } catch (e) {
       setError(errorMessage(e));
+    } finally {
+      setPending(false);
     }
   }
 
@@ -155,6 +163,7 @@ function SyllabusRow({
         <input
           type="checkbox"
           aria-label={`Mark ${item.title} done`}
+          disabled={pending}
           checked={done}
           onChange={(e) =>
             update({ completion_status: e.target.checked ? "completed" : "not_started" })
@@ -181,6 +190,7 @@ function SyllabusRow({
           <input
             type="date"
             className="rounded border border-stone-200 px-1.5 py-0.5 text-xs"
+            disabled={pending}
             value={item.personal_scheduled_date ?? ""}
             onChange={(e) =>
               update(
@@ -224,24 +234,33 @@ function SyllabusRow({
   );
 }
 
-function NewAssignmentForm({ courseId, onCreated }: { courseId: string; onCreated: () => void }) {
+function NewAssignmentForm({ courseId, onCreated }: { courseId: string; onCreated: (assignment: Assignment) => void }) {
   const [title, setTitle] = useState("");
   const [deadline, setDeadline] = useState("");
   const [error, setError] = useState<string | null>(null);
 
+  const gate = useMemo(() => createMutationGate(), []);
+  const [pending, setPending] = useState(false);
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    if (gate.isBusy()) return;
+    setPending(true);
     setError(null);
     try {
-      await createAssignment(courseId, {
+      await gate.run(async () => {
+        const created = await createAssignment(courseId, {
         title,
         personal_deadline: deadline ? new Date(deadline).toISOString() : undefined,
       });
       setTitle("");
       setDeadline("");
-      onCreated();
+        onCreated(created);
+      });
     } catch (e) {
       setError(errorMessage(e));
+    } finally {
+      setPending(false);
     }
   }
 
@@ -253,6 +272,7 @@ function NewAssignmentForm({ courseId, onCreated }: { courseId: string; onCreate
       <label className="min-w-48 flex-1 text-xs text-stone-600">
         <span className="block">New assignment</span>
         <input
+          disabled={pending}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           required
@@ -265,13 +285,14 @@ function NewAssignmentForm({ courseId, onCreated }: { courseId: string; onCreate
         <span className="block">Deadline</span>
         <input
           type="datetime-local"
+          disabled={pending}
           value={deadline}
           onChange={(e) => setDeadline(e.target.value)}
           className="rounded border border-stone-300 px-2 py-1 text-xs"
         />
       </label>
-      <Button type="submit" disabled={!title.trim()}>
-        Add
+      <Button type="submit" disabled={pending || !title.trim()}>
+        {pending ? "Adding…" : "Add"}
       </Button>
       {error ? <p className="w-full text-xs text-red-700">{error}</p> : null}
     </form>
@@ -286,8 +307,13 @@ export function CourseWorkspace({ courseId }: { courseId: string }) {
   const [tab, setTab] = useState<Tab>("overview");
   const [busy, setBusy] = useState(false);
 
-  const [reloadKey, setReloadKey] = useState(0);
-  const load = () => setReloadKey((k) => k + 1);
+  function updateAssignments(update: (previous: Assignment[]) => Assignment[]) {
+    setCourse((current) => {
+      if (!current) return current;
+      const assignments = update(current.assignments);
+      return { ...current, assignments, progress: { ...current.progress, assignments_total: assignments.length, assignments_completed: assignments.filter((a) => a.completion_status === "completed").length } };
+    });
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -303,7 +329,7 @@ export function CourseWorkspace({ courseId }: { courseId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [courseId, reloadKey]);
+  }, [courseId]);
 
   const byItem = useMemo(() => {
     const map = new Map<string, Resource[]>();
@@ -509,18 +535,10 @@ export function CourseWorkspace({ courseId }: { courseId: string }) {
                     depth={depthOf(item.id)}
                     resources={byItem.get(item.id) ?? []}
                     onChange={(updated) => {
-                      const syllabus = course.syllabus.map((i) =>
-                        i.id === updated.id ? updated : i,
-                      );
-                      setCourse({
-                        ...course,
-                        syllabus,
-                        progress: {
-                          ...p,
-                          syllabus_completed: syllabus.filter(
-                            (i) => i.completion_status === "completed",
-                          ).length,
-                        },
+                      setCourse((current) => {
+                        if (!current) return current;
+                        const syllabus = current.syllabus.map((i) => i.id === updated.id ? updated : i);
+                        return { ...current, syllabus, progress: { ...current.progress, syllabus_completed: syllabus.filter((i) => i.completion_status === "completed").length } };
                       });
                     }}
                   />
@@ -544,24 +562,12 @@ export function CourseWorkspace({ courseId }: { courseId: string }) {
               <AssignmentTable
                 assignments={course.assignments}
                 resources={resources}
-                onChange={(assignments) =>
-                  setCourse({
-                    ...course,
-                    assignments,
-                    progress: {
-                      ...p,
-                      assignments_total: assignments.length,
-                      assignments_completed: assignments.filter(
-                        (a) => a.completion_status === "completed",
-                      ).length,
-                    },
-                  })
-                }
+                onChange={updateAssignments}
               />
             ) : (
               <p className="text-sm text-stone-500">No assignments yet.</p>
             )}
-            <NewAssignmentForm courseId={course.id} onCreated={load} />
+            <NewAssignmentForm courseId={course.id} onCreated={(created) => updateAssignments((previous) => [...previous, created])} />
           </Panel>
         ) : null}
 
@@ -583,5 +589,5 @@ export function CourseWorkspace({ courseId }: { courseId: string }) {
 /** Reads the course id from the address (``/courses/<id>``). */
 export function CourseWorkspaceRoute() {
   const params = useParams<{ courseId: string }>();
-  return <CourseWorkspace courseId={params.courseId} />;
+  return <CourseWorkspace key={params.courseId} courseId={params.courseId} />;
 }

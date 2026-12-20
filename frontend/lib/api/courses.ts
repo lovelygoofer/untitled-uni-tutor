@@ -1,6 +1,6 @@
 /** Types and calls for course import and the course workspace (backend #31). */
 
-import { apiDelete, apiGet, apiPatch, apiPost, apiUpload, apiUrl } from "@/lib/api/client";
+import { apiDelete, apiGet, apiPatch, apiPost, apiUrl } from "@/lib/api/client";
 
 export interface EditionCandidate {
   provider: string;
@@ -196,7 +196,8 @@ export const startImport = (edition: EditionCandidate, fullScan = false) =>
 export const getImport = (id: string, signal?: AbortSignal) =>
   apiGet<ImportRun>(`/api/imports/${id}`, { signal });
 
-export const listImports = () => apiGet<{ imports: ImportRun[] }>("/api/imports?limit=20");
+export const listImports = (signal?: AbortSignal) =>
+  apiGet<{ imports: ImportRun[] }>("/api/imports?limit=20", { signal });
 
 export const getInventory = (id: string) =>
   apiGet<{ run: ImportRun; course: Course | null; resources: Resource[] }>(
@@ -210,7 +211,8 @@ export const submitSelection = (id: string, resourceIds: string[]) =>
 export const retryImport = (id: string) => apiPost<ImportRun>(`/api/imports/${id}/retry`);
 export const cancelImport = (id: string) => apiPost<ImportRun>(`/api/imports/${id}/cancel`);
 
-export const listCourses = () => apiGet<{ courses: Course[] }>("/api/courses");
+export const listCourses = (signal?: AbortSignal) =>
+  apiGet<{ courses: Course[] }>("/api/courses", { signal });
 export const getCourse = (id: string) => apiGet<CourseWorkspace>(`/api/courses/${id}`);
 export const getCourseResources = (id: string) =>
   apiGet<{ resources: Resource[] }>(`/api/courses/${id}/resources`);
@@ -310,10 +312,25 @@ export const listSubmissions = (assignmentId: string) =>
   apiGet<{ submissions: Submission[] }>(`/api/assignments/${assignmentId}/submissions`);
 export const openDraft = (assignmentId: string) =>
   apiPost<Submission>(`/api/assignments/${assignmentId}/submissions`, {});
-export const uploadSubmissionFile = (submissionId: string, file: File) =>
-  apiUpload<SubmissionFile>(
-    `/api/submissions/${submissionId}/files?filename=${encodeURIComponent(file.name)}`,
-    file,
+/** Base64 of a file's bytes, for the JSON upload body (the API is JSON-only, U5). */
+async function fileToBase64(file: File): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
+
+export const uploadSubmissionFile = async (submissionId: string, file: File) =>
+  apiPost<SubmissionFile>(
+    `/api/submissions/${submissionId}/files`,
+    {
+      filename: file.name,
+      content_base64: await fileToBase64(file),
+      declared_mime: file.type || null,
+    },
+    { timeoutMs: 120_000 },
   );
 export const addTypedAnswer = (submissionId: string, text: string) =>
   apiPost<SubmissionFile>(`/api/submissions/${submissionId}/text`, { text });

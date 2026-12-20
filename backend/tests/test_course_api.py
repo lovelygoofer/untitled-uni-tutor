@@ -20,7 +20,11 @@ from app.services.net.safe_http import FetcherConfig, SafeFetcher
 from tests.fake_ocw import BASE, COURSE_UID, SLUG, FakeOcw
 
 COURSE_URL = f"{BASE}/courses/{SLUG}/"
-HEADERS = {"X-Requested-With": "untitled-uni-tutor"}
+HEADERS = {
+    "X-Requested-With": "untitled-uni-tutor",
+    "Origin": "http://localhost:3000",
+    "Content-Type": "application/json",
+}
 
 
 @pytest.fixture

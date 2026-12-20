@@ -1,6 +1,6 @@
 # Open Questions for the Owner
 
-**Nothing is open right now.** E1–E10 (Tier-1 extraction, issue #30) were approved by the owner on 2026-12-20 and recorded as D-023. Every earlier question was answered by the owner on PR #26 (2026-12-18) and recorded in `docs/DECISIONS.md`. Each spec's decision table shows the owner's answer next to the original recommendation.
+**Nothing is open right now.** T1–T2 (issue #37) were approved on 2026-12-20 and recorded as D-024. E1–E10 (Tier-1 extraction, issue #30) were approved by the owner on 2026-12-20 and recorded as D-023. Every earlier question was answered by the owner on PR #26 (2026-12-18) and recorded in `docs/DECISIONS.md`. Each spec's decision table shows the owner's answer next to the original recommendation.
 
 | Prefix | Specification | Issue | Recorded as |
 |---|---|---|---|
@@ -14,6 +14,14 @@
 | C1–C8 | [Optional cloud deployment](cloud-deployment.md) | #12 | D-020 |
 | Q1–Q3 | Process and implementation order | — | D-021 |
 | E1–E10 | [Tier-1 extraction implementation](../EXTRACTION.md) | #30 | D-023 |
+| T1–T2 | [Text, Markdown, code and caption parsers](../EXTRACTION.md) | #37 | D-024 |
+
+## Resolved: text, Markdown, code and caption parsers (T1–T2, issue #37)
+
+| ID | Question | Accepted decision |
+|---|---|---|
+| T1 | Choosing plain / Markdown / code | Add a `hints` argument to `Parser.parse`. It is chosen from the file's name: the `source_name` given to `extract`, else the oldest reference's `original_filename`. Names are metadata only, never paths. The hint is part of the fingerprint, so changing it creates a new extraction. |
+| T2 | Very long lines | Add `APP_TEXT_MAX_LINE_CHARS` (default 100,000). Longer lines are cut, with warning `line_truncated` and status `partial`. |
 
 ## Answers that changed or tightened a recommendation
 - **D9, F10 (added 2026-12-18):** reconcile the specs with the Phase 0 issues: Web mode is built first (#31), and Tier 1 also covers DOCX and importer HTML (#30). The G6 "not equivalent" case was confirmed as weak evidence.

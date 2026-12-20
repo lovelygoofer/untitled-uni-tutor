@@ -23,8 +23,67 @@ import {
   type Resource,
   type SyllabusItem,
 } from "@/lib/api/courses";
+import { safeSourceUrl, sections } from "@/lib/workspace.mjs";
 
-type Tab = "syllabus" | "assignments" | "resources";
+type Tab = (typeof sections)[number]["id"];
+
+const LECTURE_CATEGORIES = new Set([
+  "lecture_notes",
+  "lecture_video",
+  "lecture_audio",
+  "recitation_notes",
+  "recitation_video",
+  "worked_example",
+]);
+const READING_CATEGORIES = new Set(["reading"]);
+const HIDDEN_CATEGORIES = new Set(["captions", "transcript"]);
+
+function groupByCategory(resources: Resource[], keep: (category: string) => boolean) {
+  const map = new Map<string, Resource[]>();
+  for (const r of resources) {
+    if (HIDDEN_CATEGORIES.has(r.category) || !keep(r.category)) continue;
+    const list = map.get(r.category) ?? [];
+    list.push(r);
+    map.set(r.category, list);
+  }
+  return [...map.entries()].sort((a, b) => categoryLabel(a[0]).localeCompare(categoryLabel(b[0])));
+}
+
+function ResourceGroups({ groups, empty }: { groups: [string, Resource[]][]; empty: string }) {
+  if (!groups.length) return <p className="text-sm text-stone-500">{empty}</p>;
+  return (
+    <div className="space-y-4">
+      {groups.map(([category, items]) => (
+        <Panel key={category} title={`${categoryLabel(category)} (${items.length})`}>
+          <ul className="divide-y divide-stone-100">
+            {items.map((r) => (
+              <ResourceRow key={r.id} r={r} />
+            ))}
+          </ul>
+        </Panel>
+      ))}
+    </div>
+  );
+}
+
+/** External link, only for http(s) URLs without credentials; plain text otherwise. */
+function SourceLink({
+  href,
+  className,
+  children,
+}: {
+  href: string | null | undefined;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  const safe = href ? safeSourceUrl(href) : null;
+  if (!safe) return <span className={className}>{children}</span>;
+  return (
+    <a href={safe} target="_blank" rel="noreferrer noopener" className={className}>
+      {children}
+    </a>
+  );
+}
 
 function ResourceRow({ r }: { r: Resource }) {
   const downloaded = r.download_status === "downloaded" && r.file_id;
@@ -41,14 +100,9 @@ function ResourceRow({ r }: { r: Resource }) {
             {r.title}
           </a>
         ) : (
-          <a
-            href={r.original_url ?? "#"}
-            target="_blank"
-            rel="noreferrer noopener"
-            className="text-stone-800 hover:underline"
-          >
+          <SourceLink href={r.original_url} className="text-stone-800 hover:underline">
             {r.title}
-          </a>
+          </SourceLink>
         )}
         <span className="ml-2 text-xs text-stone-500">
           {categoryLabel(r.category)}
@@ -56,14 +110,9 @@ function ResourceRow({ r }: { r: Resource }) {
           {r.external_urls.youtube ? (
             <>
               {" · "}
-              <a
-                href={r.external_urls.youtube}
-                target="_blank"
-                rel="noreferrer noopener"
-                className="underline"
-              >
+              <SourceLink href={r.external_urls.youtube} className="underline">
                 video
-              </a>
+              </SourceLink>
             </>
           ) : null}
         </span>
@@ -234,7 +283,7 @@ export function CourseWorkspace({ courseId }: { courseId: string }) {
   const [course, setCourse] = useState<Workspace | null>(null);
   const [resources, setResources] = useState<Resource[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>("syllabus");
+  const [tab, setTab] = useState<Tab>("overview");
   const [busy, setBusy] = useState(false);
 
   const [reloadKey, setReloadKey] = useState(0);
@@ -280,18 +329,14 @@ export function CourseWorkspace({ courseId }: { courseId: string }) {
     };
   }, [course?.syllabus]);
 
-  const resourceGroups = useMemo(() => {
-    const map = new Map<string, Resource[]>();
-    for (const r of resources) {
-      if (r.category === "captions" || r.category === "transcript") continue;
-      const list = map.get(r.category) ?? [];
-      list.push(r);
-      map.set(r.category, list);
-    }
-    return [...map.entries()].sort((a, b) =>
-      categoryLabel(a[0]).localeCompare(categoryLabel(b[0])),
-    );
-  }, [resources]);
+  const groups = useMemo(
+    () => ({
+      lectures: groupByCategory(resources, (c) => LECTURE_CATEGORIES.has(c)),
+      readings: groupByCategory(resources, (c) => READING_CATEGORIES.has(c)),
+      resources: groupByCategory(resources, () => true),
+    }),
+    [resources],
+  );
 
   async function refresh() {
     setBusy(true);
@@ -331,11 +376,17 @@ export function CourseWorkspace({ courseId }: { courseId: string }) {
   if (!course) return <p className="text-sm text-stone-500">Loading course…</p>;
 
   const p = course.progress;
-  const tabs: [Tab, string][] = [
-    ["syllabus", `Syllabus (${p.syllabus_completed}/${p.syllabus_total})`],
-    ["assignments", `Assignments (${p.assignments_completed}/${p.assignments_total})`],
-    ["resources", `Resources (${p.resources_downloaded} saved)`],
-  ];
+  const counts: Partial<Record<Tab, string>> = {
+    syllabus: `${p.syllabus_completed}/${p.syllabus_total}`,
+    lectures: String(groups.lectures.reduce((n, [, items]) => n + items.length, 0)),
+    readings: String(groups.readings.reduce((n, [, items]) => n + items.length, 0)),
+    assignments: `${p.assignments_completed}/${p.assignments_total}`,
+    resources: `${p.resources_downloaded} saved`,
+  };
+  const upcoming = course.assignments
+    .filter((a) => a.personal_deadline && !["completed", "skipped"].includes(a.completion_status))
+    .sort((a, b) => (a.personal_deadline ?? "").localeCompare(b.personal_deadline ?? ""))
+    .slice(0, 5);
 
   return (
     <div className="space-y-6">
@@ -357,14 +408,9 @@ export function CourseWorkspace({ courseId }: { courseId: string }) {
           </p>
         ) : null}
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          <a
-            href={course.original_url}
-            target="_blank"
-            rel="noreferrer noopener"
-            className="text-xs text-stone-600 underline"
-          >
+          <SourceLink href={course.original_url} className="text-xs text-stone-600 underline">
             Course on OCW
-          </a>
+          </SourceLink>
           <Button onClick={refresh} disabled={busy}>
             Refresh from source
           </Button>
@@ -383,106 +429,153 @@ export function CourseWorkspace({ courseId }: { courseId: string }) {
         {error ? <p className="mt-2 text-sm text-red-700">{error}</p> : null}
       </header>
 
-      <div role="tablist" className="flex gap-1 border-b border-stone-200">
-        {tabs.map(([key, label]) => (
+      <nav
+        aria-label="Course sections"
+        role="tablist"
+        className="flex flex-wrap gap-1 border-b border-stone-200"
+      >
+        {sections.map((section) => (
           <button
-            key={key}
+            key={section.id}
             role="tab"
             type="button"
-            aria-selected={tab === key}
-            onClick={() => setTab(key)}
-            className={`-mb-px border-b-2 px-3 py-2 text-sm ${tab === key ? "border-stone-900 font-medium text-stone-900" : "border-transparent text-stone-500 hover:text-stone-800"}`}
+            aria-selected={tab === section.id}
+            aria-controls="course-section"
+            onClick={() => setTab(section.id)}
+            className={`-mb-px border-b-2 px-3 py-2 text-sm ${tab === section.id ? "border-stone-900 font-medium text-stone-900" : "border-transparent text-stone-500 hover:text-stone-800"}`}
           >
-            {label}
+            {section.label}
+            {counts[section.id] ? (
+              <span className="ml-1 text-xs text-stone-400">{counts[section.id]}</span>
+            ) : null}
           </button>
         ))}
-      </div>
+      </nav>
 
-      {tab === "syllabus" ? (
-        <Panel title="Syllabus">
-          {course.syllabus.length ? (
-            <ol className="divide-y divide-stone-100">
-              {course.syllabus.map((item) => (
-                <SyllabusRow
-                  key={item.id}
-                  item={item}
-                  depth={depthOf(item.id)}
-                  resources={byItem.get(item.id) ?? []}
-                  onChange={(updated) => {
-                    const syllabus = course.syllabus.map((i) =>
-                      i.id === updated.id ? updated : i,
-                    );
-                    setCourse({
-                      ...course,
-                      syllabus,
-                      progress: {
-                        ...p,
-                        syllabus_completed: syllabus.filter(
-                          (i) => i.completion_status === "completed",
-                        ).length,
-                      },
-                    });
-                  }}
-                />
-              ))}
-            </ol>
-          ) : (
-            <p className="text-sm text-stone-500">
-              This course has no syllabus pages; see Resources.
-            </p>
-          )}
-        </Panel>
-      ) : null}
-
-      {tab === "assignments" ? (
-        <Panel title="Assignments">
-          <p className="mb-2 text-xs text-stone-500">
-            OCW courses do not publish due dates, so none are invented. Set your own deadlines;
-            solutions stay hidden until you reveal them.
-          </p>
-          {course.assignments.length ? (
-            <AssignmentTable
-              assignments={course.assignments}
-              resources={resources}
-              onChange={(assignments) =>
-                setCourse({
-                  ...course,
-                  assignments,
-                  progress: {
-                    ...p,
-                    assignments_total: assignments.length,
-                    assignments_completed: assignments.filter(
-                      (a) => a.completion_status === "completed",
-                    ).length,
-                  },
-                })
-              }
-            />
-          ) : (
-            <p className="text-sm text-stone-500">No assignments yet.</p>
-          )}
-          <NewAssignmentForm courseId={course.id} onCreated={load} />
-        </Panel>
-      ) : null}
-
-      {tab === "resources" ? (
-        <div className="space-y-4">
-          {resourceGroups.map(([category, items]) => (
-            <Panel key={category} title={`${categoryLabel(category)} (${items.length})`}>
-              <ul className="divide-y divide-stone-100">
-                {items.map((r) => (
-                  <ResourceRow key={r.id} r={r} />
-                ))}
-              </ul>
+      <div id="course-section" className="space-y-4">
+        {tab === "overview" ? (
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Panel title="Study progress" icon="progress">
+              <dl className="grid grid-cols-2 gap-3 text-sm">
+                <dt className="text-stone-500">Syllabus sections done</dt>
+                <dd>
+                  {p.syllabus_completed} of {p.syllabus_total}
+                </dd>
+                <dt className="text-stone-500">Assignments done</dt>
+                <dd>
+                  {p.assignments_completed} of {p.assignments_total}
+                </dd>
+                <dt className="text-stone-500">Files saved</dt>
+                <dd>{p.resources_downloaded}</dd>
+              </dl>
             </Panel>
-          ))}
-          {course.attribution_text ? (
-            <p className="text-xs leading-relaxed text-stone-500">
-              Attribution: {course.attribution_text}
+            <Panel title="Upcoming deadlines" icon="calendar">
+              {upcoming.length ? (
+                <ul className="divide-y divide-stone-100 text-sm">
+                  {upcoming.map((a) => (
+                    <li key={a.id} className="flex justify-between gap-3 py-1.5">
+                      <span>{a.title}</span>
+                      <span className="text-xs text-stone-500">
+                        {new Date(a.personal_deadline as string).toLocaleString()}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-stone-500">
+                  No personal deadlines yet. Set them in Assignments; OCW publishes none.
+                </p>
+              )}
+            </Panel>
+          </div>
+        ) : null}
+
+        {tab === "lectures" ? (
+          <ResourceGroups groups={groups.lectures} empty="No lecture materials in this course." />
+        ) : null}
+
+        {tab === "readings" ? (
+          <ResourceGroups groups={groups.readings} empty="No readings in this course." />
+        ) : null}
+
+        {tab === "syllabus" ? (
+          <Panel title="Syllabus">
+            {course.syllabus.length ? (
+              <ol className="divide-y divide-stone-100">
+                {course.syllabus.map((item) => (
+                  <SyllabusRow
+                    key={item.id}
+                    item={item}
+                    depth={depthOf(item.id)}
+                    resources={byItem.get(item.id) ?? []}
+                    onChange={(updated) => {
+                      const syllabus = course.syllabus.map((i) =>
+                        i.id === updated.id ? updated : i,
+                      );
+                      setCourse({
+                        ...course,
+                        syllabus,
+                        progress: {
+                          ...p,
+                          syllabus_completed: syllabus.filter(
+                            (i) => i.completion_status === "completed",
+                          ).length,
+                        },
+                      });
+                    }}
+                  />
+                ))}
+              </ol>
+            ) : (
+              <p className="text-sm text-stone-500">
+                This course has no syllabus pages; see Resources.
+              </p>
+            )}
+          </Panel>
+        ) : null}
+
+        {tab === "assignments" ? (
+          <Panel title="Assignments">
+            <p className="mb-2 text-xs text-stone-500">
+              OCW courses do not publish due dates, so none are invented. Set your own deadlines;
+              solutions stay hidden until you reveal them.
             </p>
-          ) : null}
-        </div>
-      ) : null}
+            {course.assignments.length ? (
+              <AssignmentTable
+                assignments={course.assignments}
+                resources={resources}
+                onChange={(assignments) =>
+                  setCourse({
+                    ...course,
+                    assignments,
+                    progress: {
+                      ...p,
+                      assignments_total: assignments.length,
+                      assignments_completed: assignments.filter(
+                        (a) => a.completion_status === "completed",
+                      ).length,
+                    },
+                  })
+                }
+              />
+            ) : (
+              <p className="text-sm text-stone-500">No assignments yet.</p>
+            )}
+            <NewAssignmentForm courseId={course.id} onCreated={load} />
+          </Panel>
+        ) : null}
+
+        {tab === "resources" ? (
+          <>
+            <ResourceGroups groups={groups.resources} empty="No resources." />
+            {course.attribution_text ? (
+              <p className="text-xs leading-relaxed text-stone-500">
+                Attribution: {course.attribution_text}
+              </p>
+            ) : null}
+          </>
+        ) : null}
+      </div>
     </div>
   );
 }

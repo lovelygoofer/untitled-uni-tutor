@@ -1,10 +1,12 @@
 """Submission drafts, uploads, typed answers and extracted text."""
 
+import base64
+import binascii
 from typing import Annotated, Any
 
 import anyio
-from fastapi import APIRouter, Depends, Query, Request
-from pydantic import Field
+from fastapi import APIRouter, Depends, Request
+from pydantic import Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -24,6 +26,12 @@ Extraction = Annotated[ExtractionService, Depends(get_extraction_service)]
 
 class DraftRequest(StrictModel):
     notes: str | None = Field(default=None, max_length=20000)
+
+
+class FileUpload(StrictModel):
+    filename: str = Field(min_length=1, max_length=255)
+    content_base64: str
+    declared_mime: str | None = Field(default=None, max_length=255)
 
 
 class TypedAnswer(StrictModel):
@@ -88,35 +96,46 @@ def open_draft(assignment_id: str, body: DraftRequest, db: Db, service: Service)
 
 
 @router.post("/submissions/{submission_id}/files", status_code=201)
-async def upload_file(
-    submission_id: str,
-    request: Request,
-    service: Service,
-    filename: Annotated[str, Query(min_length=1, max_length=255)],
-) -> dict[str, Any]:
-    """Upload one file as the raw request body (``application/octet-stream``)."""
+async def upload_file(submission_id: str, request: Request, service: Service) -> dict[str, Any]:
+    """Upload one file as JSON: ``{"filename", "content_base64", "declared_mime"}``.
+
+    JSON keeps uploads inside the local API's JSON-only rule (U5). The raw body is
+    capped before parsing so an oversized request is never held in memory whole.
+    """
     limit = service.settings.upload_max_bytes
+    body_limit = (limit + 2) // 3 * 4 + 64 * 1024
+    too_large = AppError(
+        f"The file is larger than the {max(1, limit // (1024 * 1024))} MiB upload limit.",
+        code="too_large",
+        status_code=413,
+    )
     declared = request.headers.get("content-length")
-    if declared and declared.isdigit() and int(declared) > limit:
-        raise AppError(
-            f"The file is larger than the {limit // (1024 * 1024)} MiB upload limit.",
-            code="too_large",
-            status_code=413,
-        )
-    received: list[bytes] = []
-    total = 0
+    if declared and declared.isdigit() and int(declared) > body_limit:
+        raise too_large
+    received = bytearray()
     async for chunk in request.stream():
-        total += len(chunk)
-        if total > limit:
-            raise AppError(
-                "The file is larger than the upload limit.", code="too_large", status_code=413
-            )
-        received.append(chunk)
-    declared_mime = request.headers.get("x-file-type") or None
+        received += chunk
+        if len(received) > body_limit:
+            raise too_large
+    try:
+        upload = FileUpload.model_validate_json(bytes(received))
+        data = base64.b64decode(upload.content_base64, validate=True)
+    except (ValidationError, binascii.Error, ValueError) as exc:
+        raise AppError(
+            "Send the file as JSON with a filename and base64 content.",
+            code="validation_error",
+            status_code=422,
+        ) from exc
+    del received
+    if len(data) > limit:
+        raise too_large
     try:
         row = await anyio.to_thread.run_sync(
             lambda: service.add_file(
-                submission_id, received, filename=filename, declared_mime=declared_mime
+                submission_id,
+                [data],
+                filename=upload.filename,
+                declared_mime=upload.declared_mime or None,
             )
         )
     except SubmissionError as exc:

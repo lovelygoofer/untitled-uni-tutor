@@ -30,6 +30,7 @@ from app.services.extraction.types import (
     ExtractionLimits,
     ExtractionWarning,
     OutputFull,
+    ParseHints,
     ParseOutput,
     failure,
     finish,
@@ -71,6 +72,7 @@ class PdfParser:
         path: Path,
         *,
         limits: ExtractionLimits,
+        hints: ParseHints,
         ocr: object | None = None,
     ) -> ParseOutput:
         truncated_file = _missing_eof_marker(path)

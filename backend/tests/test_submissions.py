@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -20,7 +21,11 @@ from app.services.files import get_file_store
 from app.services.files.store import FileStore
 from app.services.submissions import SubmissionService, get_submission_service
 
-HEADERS = {"X-Requested-With": "untitled-uni-tutor"}
+HEADERS = {
+    "X-Requested-With": "untitled-uni-tutor",
+    "Origin": "http://localhost:3000",
+    "Content-Type": "application/json",
+}
 SAMPLE_PDF = Path(__file__).parent / "fixtures" / "extraction" / "sample.pdf"
 
 
@@ -80,9 +85,8 @@ def ctx(migrated_database_url: str, tmp_path: Path) -> Iterator[dict]:
 def upload(client: TestClient, submission_id: str, name: str, data: bytes, **headers):
     return client.post(
         f"/api/submissions/{submission_id}/files",
-        params={"filename": name},
-        content=data,
-        headers={"Content-Type": "application/octet-stream", **headers},
+        json={"filename": name, "content_base64": base64.b64encode(data).decode()},
+        headers=headers,
     )
 
 
@@ -150,18 +154,23 @@ def test_upload_size_limit(ctx):
     assert response.status_code == 413
 
 
-def test_uploads_need_the_csrf_header_and_only_this_path_takes_raw_bodies(ctx):
+def test_uploads_are_json_and_need_the_csrf_header(ctx):
     client, assignment_id = ctx["client"], ctx["assignment_id"]
     draft = client.post(f"/api/assignments/{assignment_id}/submissions", json={}).json()
     no_header = upload(client, draft["id"], "a.txt", b"hi", **{"X-Requested-With": ""})
     assert no_header.status_code == 403
-    raw_elsewhere = client.post(
-        f"/api/submissions/{draft['id']}/text",
+    raw = client.post(
+        f"/api/submissions/{draft['id']}/files",
         content=b"hi",
         headers={"Content-Type": "application/octet-stream"},
     )
-    assert raw_elsewhere.status_code == 403
-    assert raw_elsewhere.json()["error"]["code"] == "unsupported_content_type"
+    assert raw.status_code == 415
+    assert raw.json()["error"]["code"] == "json_required"
+    bad = client.post(
+        f"/api/submissions/{draft['id']}/files",
+        json={"filename": "a.txt", "content_base64": "not base64!"},
+    )
+    assert bad.status_code == 422
 
 
 def test_empty_submission_cannot_be_submitted_and_drafts_can_be_discarded(ctx):

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { AllAssignments } from "@/components/courses/AllAssignments";
+import { AssignmentBoard } from "@/components/assignments/AssignmentBoard";
 import { PageHeader } from "@/components/ui/PageHeader";
 
 export const metadata: Metadata = { title: "Assignments" };
@@ -10,9 +10,9 @@ export default function AssignmentsPage() {
     <>
       <PageHeader
         title="Assignments"
-        description="Problem sets, exams and your own tasks across all courses, nearest deadline first."
+        description="Manage coursework and personal deadlines across imported courses."
       />
-      <AllAssignments />
+      <AssignmentBoard />
     </>
   );
 }

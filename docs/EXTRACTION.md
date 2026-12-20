@@ -1,6 +1,6 @@
 # Tier-1 document extraction
 
-Issue #30 implements deterministic text extraction for PDF, DOCX and importer HTML, the formats the issue scopes. The other Tier-1 formats of decision F10 (plain text, Markdown, code and WebVTT/SRT captions) are detected at ingest but come back `unsupported` until their follow-up issue #37 (PR #38). There is no OCR, no AI, no network access and no API route (U5 comes first). The approved design is `docs/specs/file-ingestion.md` §4–§9. Implementation choices were approved as D-023 (E1–E10) in `docs/DECISIONS.md`. This page describes what is actually built and its limits.
+Deterministic text extraction for the Tier-1 formats of decision F10: issue #30 covers PDF, DOCX and importer HTML, and issue #37 adds plain text, Markdown, code and WebVTT/SRT captions. There is no OCR, no AI, no network access and no API route (U5 comes first). The approved design is `docs/specs/file-ingestion.md` §4–§9. Implementation choices for #30 were approved as D-023 (E1–E10) in `docs/DECISIONS.md`; the #37 choices T1–T2 were approved as D-024 in `docs/DECISIONS.md`. This page describes what is actually built and its limits.
 
 ## Supported formats
 
@@ -9,8 +9,12 @@ Issue #30 implements deterministic text extraction for PDF, DOCX and importer HT
 | PDF | `pdf-native`: pypdfium2 5.15.2 with PDFium 159.0.8149 | One `paragraph` per text chunk of each page, `page_break` between pages; location `{page}` | Image-only pages (reported as `no_text_layer`); annotations, forms, attachments, JavaScript (never run or read) |
 | DOCX | `docx`: python-docx 1.2.0 | `heading` (with `level`), `paragraph`, `list_item`, `table` (with `rows`); location `{paragraph}` or `{table_index}` | Headers, footers, footnotes, comments, text boxes, images, tracked-change history |
 | HTML (importer pages only; F10) | `html-main-content`: beautifulsoup4 4.15.0 with `html.parser` | `heading`, `paragraph`, `list_item`, `table`, `code` (from `<pre>`); links in `attrs.links` (never followed; `javascript:`/`data:` links dropped) | Scripts, styles, `nav`, `header`, `footer`, `aside`, forms, embedded objects, images |
+| Text (`.txt`, other text) | `text` (stdlib) | `paragraph` per blank-line-separated chunk; location `{line_start, line_end}` | — |
+| Markdown (`.md`, `.markdown`) | `text`, `text_format=markdown` | ATX headings, list items, fenced `code` (with language), paragraphs. Never rendered to HTML | Setext headings, nested list structure, inline formatting |
+| Code (`.py`, `.m`, `.c`, `.java`, … see `CODE_LANGUAGES`) | `text`, `text_format=code` | One `code` block with `language` and line range. Never executed | — |
+| Captions (WebVTT, SRT) | `captions` (stdlib) | One `cue` per caption: location `{start_ms, end_ms}`, `attrs.speaker` from a `<v Name>` tag; formatting tags removed | Styling, positioning, NOTE/STYLE blocks |
 
-- **Text, Markdown, code and captions** are recognised (kinds `text` and `captions`) but have no parser in #30, so extraction returns `unsupported` with `unsupported_format`. Their parsers are a separate follow-up.
+- **Text, Markdown and code** share the detected kind `text`. The bytes cannot tell them apart, so the file's name picks the format. That is either the `source_name` argument or the `original_filename` on the file's oldest reference.
 - **Images** become `needs_ocr`, since no OCR engine is enabled (F3).
 - **Other recognised formats** (zip, legacy `.doc` OLE files, …) become `unsupported`.
 - **Anything unrecognised** becomes `rejected`.
@@ -26,7 +30,7 @@ Issue #30 implements deterministic text extraction for PDF, DOCX and importer HT
    - Nothing calls this yet; uploads and the importer will.
 3. **Extract:** `ExtractionService.extract(file_id, source_name=None, force=False)` (`app/services/extraction/service.py`):
    1. Reads the file's metadata from the FileStore and picks a parser (or a parse-free outcome for unsupported kinds).
-   2. Builds a **fingerprint**: a SHA-256 of the parser name and version, the method and every limit. Unless `force=True`, an earlier extraction of the same file with the same fingerprint and a status other than `failed` is returned with `reused=True`.
+   2. Builds a **fingerprint**: a SHA-256 of the parser name and version, the method, every limit, and (for text files) the format hint. Unless `force=True`, an earlier extraction of the same file with the same fingerprint and a status other than `failed` is returned with `reused=True`.
    3. Runs cheap preflight checks with no parsing: overall size, HTML size, and unsupported kinds.
    4. Runs the parser in a **separate worker process** (below). The worker gets the blob's read-only path from `FileStore.local_path`, an internal method that is never exposed.
    5. Writes one `extractions` row and its `extraction_blocks` in one transaction.
@@ -43,14 +47,15 @@ Originals are never modified. `extractions.file_id` links each derivative to its
 | `encrypted` | `failed` | Password-protected PDF; password-protected Office file (OLE `EncryptedPackage`); zip entries with the encryption flag. Never decrypted, no password prompt |
 | `malformed` | `failed` (or `rejected` for duplicate zip entries) | The parser cannot open or read the file; also used when a library raises unexpectedly (`details.error` has the exception type, never the content) |
 | `truncated` | `failed` if nothing was read; `partial` otherwise | PDF without `%%EOF` near the end; zip with a missing directory or damaged entries |
-| `unreadable_section` | `partial` | A PDF page that errors |
+| `unreadable_section` | `partial` | A PDF page that errors; a caption with a broken timestamp |
 | `no_text_layer` *(D-023)* | `partial`, or `needs_ocr` when no page has text | A PDF page with no text layer; images |
 | `math_extraction_unreliable` | unchanged | A page whose text is at least 2% (and at least 5 characters) math symbols, Greek letters or unmapped glyphs. A heuristic |
 | `output_truncated` | `partial` | Total text reached `APP_EXTRACTION_MAX_CHARS`; what was read is kept |
+| `line_truncated` *(added)* | `partial` | A text line over `APP_TEXT_MAX_LINE_CHARS` was cut |
 | `limit_exceeded` | `rejected` | A preflight limit; `details.limit` names it |
 | `macro_enabled` *(D-023)* | `rejected` | `.docm` or a package with `word/vbaProject.bin` |
 | `unrecognized_format` *(D-023)* | `rejected` | Content matches no known kind |
-| `unsupported_format` *(D-023)* | `unsupported` | Known format, no parser (text, Markdown, code and captions until their follow-up; zip, legacy `.doc`, …) |
+| `unsupported_format` *(D-023)* | `unsupported` | Known format, no parser (zip, legacy `.doc`, …) |
 | `timeout` *(D-023)* | `failed` | The worker exceeded `APP_EXTRACTION_TIMEOUT_SECONDS` and was killed |
 | `worker_crashed` *(D-023)* | `failed` | The worker died or ran out of memory |
 | `memory_limit_unavailable` *(D-023, E9)* | `failed` | On Linux or Windows, the worker could not apply its memory limit, so nothing was parsed (`details`: `limit`, `max`, `platform`) |
@@ -70,6 +75,7 @@ Originals are never modified. `extractions.file_id` links each derivative to its
 | `APP_DOCX_MAX_COMPRESSION_RATIO` | 100:1 per entry | Parsing any XML |
 | `APP_HTML_MAX_BYTES` | 10 MiB | Starting the worker |
 | `APP_HTML_MAX_ELEMENTS` / `APP_HTML_MAX_DEPTH` | 200,000 / 512 | Building the tree (a streaming pre-pass counts them) |
+| `APP_TEXT_MAX_LINE_CHARS` | 100,000 | Building blocks |
 | `APP_EXTRACTION_MAX_CHARS` | 5,000,000 | Storing blocks |
 | `APP_EXTRACTION_TIMEOUT_SECONDS` | 120 | Wall clock per parse |
 | `APP_EXTRACTION_MEMORY_LIMIT_MB` | 2,048 | Parsing in the worker. Linux: address space (`RLIMIT_AS`); Windows: committed memory (Job Object); required on both, so the extraction fails if it can't be applied. Not enforced on macOS |
@@ -94,7 +100,7 @@ What *is* applied:
   - `ExtractionService(isolation="inline")` parses in the calling process without any of these protections. It is for tests only; the app always uses the worker;
 - a best-effort network block: Python socket creation raises, but native code could bypass it, and none of the parsers use the network;
 - a fresh working folder per job, removed afterwards; leftovers older than an hour are swept at app startup;
-- least data: one read-only file path and the limits; no database, settings or keys.
+- least data: one read-only file path, the limits and the hints; no database, settings or keys.
 
 The parent trusts the worker's pickled result. A file that achieved code execution in the worker could also tamper with that result, but such a file would already be running as the same user. This is part of why it's not a sandbox.
 

@@ -10,6 +10,37 @@ The frontend talks to the backend only through this HTTP API.
 - **CORS:** only origins listed in `APP_CORS_ORIGINS` may call the API from a browser.
 - **Authentication:** none. The app is local and single-user (see `docs/SPEC.md`).
 
+## Local API security (U5)
+
+Start with `python -m app.serve --reload` from backend. APP_BIND_HOST accepts
+only 127.0.0.1 or ::1; APP_BIND_PORT defaults to 8000. Production mode is
+refused until authenticated remote access is approved. Raw ASGI server
+launches are unsupported: an ASGI app cannot inspect the listener's bind
+configuration reliably. The launcher disables proxy-header processing.
+
+Every HTTP request must have exactly one Host: localhost, 127.0.0.1 or [::1]
+with the configured port (port may be omitted only for port 80).
+GET, HEAD and OPTIONS must never mutate state. Other methods require:
+
+- Exactly one Origin matching APP_CORS_ORIGINS or the local API's own origin.
+  Missing, null and foreign origins are rejected, including for CLI writes.
+- Content-Type: application/json (optional UTF-8 charset).
+- X-Requested-With: untitled-uni-tutor.
+
+Browser preflight requests must have an allowed Origin; CORS permits only
+explicit local origins, methods and headers. Read-only requests need no
+custom header. Use apiWrite in the frontend for mutations. Swagger's default
+Try it out does not add the custom header; use the frontend or an explicit
+HTTP client instead. Future binary uploads require an approved design
+compatible with the JSON-only rule; no multipart exception is introduced.
+Submission uploads follow this rule: `POST /api/submissions/{id}/files` takes
+JSON with the file's name and base64 content, capped before parsing.
+
+Errors use the standard envelope: invalid_host (400), invalid_origin (403),
+json_required (415), request_header_required (403). These are defence in depth,
+not authentication or independently complete CSRF protection. Local processes
+can forge headers; do not expose the API through a proxy or external listener.
+
 ## Errors
 Every error response has the same shape:
 

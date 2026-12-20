@@ -176,6 +176,11 @@ Specific default models remain open; they live in configuration, not code.
   - The repeatable dependency and bundled-binary audit (`backend/scripts/audit_dependencies.py`, run in CI) stays.
   - A separate licence compliance review is required before distributing a bundled application.
 
+## D-024 — Text and caption parser implementation choices (issue #37)
+**Accepted** (owner approval for PR #38, 2026-12-20).
+- **T1 — accepted.** Derive plain/Markdown/code parser hints from `source_name`, otherwise the oldest reference's original filename. Names are metadata only, never paths. Include hints in the extraction fingerprint.
+- **T2 — accepted.** `APP_TEXT_MAX_LINE_CHARS` defaults to 100,000; longer lines are truncated with `line_truncated` and `partial` status. Original files remain unchanged.
+
 ## Open decisions
 - Specific default AI models (configured, not coded; D-016).
 - Detailed CSV schemas and JSON backup format (D-008); local backup/restore is prioritized (D-020, C5).

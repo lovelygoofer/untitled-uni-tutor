@@ -90,12 +90,14 @@ alembic upgrade head
 Start the API:
 
 ```powershell
-python -m app
+python -m app.serve --reload
 ```
 
-`python -m app` refuses to listen on anything but this computer (127.0.0.1). While developing you can use `uvicorn app.main:app --reload --host 127.0.0.1` instead. The API runs at http://localhost:8000. Check it at http://localhost:8000/api/health; interactive API docs are at http://localhost:8000/api/docs.
+Use the supported launcher (not raw Uvicorn or a reverse proxy); it validates the bind address and disables proxy headers. See [local API security](docs/API.md#local-api-security-u5).
 
-Next time, you only need `cd backend`, `.\.venv\Scripts\Activate.ps1` and `python -m app` (plus `alembic upgrade head` after pulling changes that add migrations).
+The API runs at http://localhost:8000. Check it at http://localhost:8000/api/health; interactive API docs are at http://localhost:8000/api/docs.
+
+Next time, you only need `cd backend`, `.\.venv\Scripts\Activate.ps1` and `python -m app.serve --reload` (plus `alembic upgrade head` after pulling changes that add migrations).
 
 ### 2. Frontend
 In a second terminal, from the repository root:

@@ -70,7 +70,11 @@ def build_client(engine: Engine) -> Iterator[TestClient]:
         app,
         base_url="http://localhost:8000",
         raise_server_exceptions=False,
-        headers={"X-Requested-With": "untitled-uni-tutor"},
+        headers={
+            "X-Requested-With": "untitled-uni-tutor",
+            "Origin": "http://localhost:3000",
+            "Content-Type": "application/json",
+        },
     ) as client:
         yield client
     engine.dispose()

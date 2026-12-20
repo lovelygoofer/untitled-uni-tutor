@@ -1,7 +1,7 @@
 /**
  * Central HTTP client for the FastAPI backend.
  *
- * All requests go through `apiGet`, `apiPost`, `apiPatch` and `apiDelete` so that
+ * All requests go through `apiGet` (and future helpers like `apiPost`) so that
  * URLs, timeouts and error handling are consistent. Failures are thrown as
  * `ApiError`, never swallowed.
  */
@@ -63,37 +63,42 @@ interface RequestOptions {
   timeoutMs?: number;
 }
 
-type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
+export function apiGet<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  return apiRequest<T>(path, "GET", undefined, options);
+}
 
-/**
- * Header the backend requires on every state-changing request (local API
- * hardening, U5). A cross-site form cannot set it, so it blocks CSRF.
- */
-const CSRF_HEADERS = { "X-Requested-With": "untitled-uni-tutor" };
-
-async function request<T>(
-  method: Method,
+export function apiWrite<T>(
   path: string,
+  method: "POST" | "PUT" | "PATCH" | "DELETE",
+  body: unknown = null,
+  options: RequestOptions = {},
+): Promise<T> {
+  return apiRequest<T>(path, method, body, options);
+}
+
+async function apiRequest<T>(
+  path: string,
+  method: string,
   body: unknown,
   options: RequestOptions,
 ): Promise<T> {
   const url = apiUrl(path);
   const timeout = AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
-  const headers: Record<string, string> = { Accept: "application/json" };
-  if (method !== "GET") {
-    Object.assign(headers, CSRF_HEADERS);
-  }
-  if (body !== undefined) {
-    headers["Content-Type"] = "application/json";
-  }
 
   let response: Response;
   try {
     response = await fetch(url, {
       method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers:
+        method === "GET"
+          ? { Accept: "application/json" }
+          : {
+              Accept: "application/json",
+              "Content-Type": "application/json",
+              "X-Requested-With": "untitled-uni-tutor",
+            },
+      body: method === "GET" ? undefined : JSON.stringify(body),
       signal,
     });
   } catch (error) {
@@ -114,13 +119,11 @@ async function request<T>(
     });
   }
 
-  if (response.status === 204) {
-    return undefined as T;
-  }
+  if (response.status === 204) return undefined as T;
 
-  let parsed: unknown;
+  let responseBody: unknown;
   try {
-    parsed = await response.json();
+    responseBody = await response.json();
   } catch {
     throw new ApiError(`The backend returned an unreadable response (HTTP ${response.status}).`, {
       status: response.status,
@@ -129,81 +132,36 @@ async function request<T>(
   }
 
   if (!response.ok) {
-    if (isBackendErrorBody(parsed)) {
-      throw new ApiError(parsed.error.message, {
+    if (isBackendErrorBody(responseBody)) {
+      throw new ApiError(responseBody.error.message, {
         status: response.status,
-        code: parsed.error.code,
-        details: parsed.error.details,
+        code: responseBody.error.code,
+        details: responseBody.error.details,
       });
     }
     throw new ApiError(`The backend returned HTTP ${response.status}.`, {
       status: response.status,
       code: "invalid_response",
-      details: parsed,
+      details: responseBody,
     });
   }
 
-  return parsed as T;
+  return responseBody as T;
 }
 
-export function apiGet<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  return request<T>("GET", path, undefined, options);
+export function apiPost<T>(path: string, body: unknown = {}, options: RequestOptions = {}) {
+  return apiWrite<T>(path, "POST", body, options);
 }
 
-export function apiPost<T>(path: string, body?: unknown, options: RequestOptions = {}): Promise<T> {
-  return request<T>("POST", path, body, options);
-}
-
-export function apiPatch<T>(path: string, body: unknown, options: RequestOptions = {}): Promise<T> {
-  return request<T>("PATCH", path, body, options);
+export function apiPatch<T>(path: string, body: unknown, options: RequestOptions = {}) {
+  return apiWrite<T>(path, "PATCH", body, options);
 }
 
 export function apiDelete(path: string, options: RequestOptions = {}): Promise<void> {
-  return request<void>("DELETE", path, undefined, options);
+  return apiWrite<void>(path, "DELETE", null, options);
 }
 
-/** Upload one file as the raw request body (the only non-JSON request the backend takes). */
-export async function apiUpload<T>(path: string, file: File): Promise<T> {
-  const timeout = AbortSignal.timeout(120_000);
-  let response: Response;
-  try {
-    response = await fetch(apiUrl(path), {
-      method: "POST",
-      headers: {
-        ...CSRF_HEADERS,
-        Accept: "application/json",
-        "Content-Type": "application/octet-stream",
-        ...(file.type ? { "X-File-Type": file.type } : {}),
-      },
-      body: file,
-      signal: timeout,
-    });
-  } catch {
-    throw new ApiError(`Could not upload to ${API_BASE_URL}.`, {
-      status: null,
-      code: "network_error",
-    });
-  }
-  const parsed: unknown = await response.json().catch(() => null);
-  if (!response.ok) {
-    if (isBackendErrorBody(parsed)) {
-      throw new ApiError(parsed.error.message, {
-        status: response.status,
-        code: parsed.error.code,
-        details: parsed.error.details,
-      });
-    }
-    throw new ApiError(`Upload failed (HTTP ${response.status}).`, {
-      status: response.status,
-      code: "invalid_response",
-    });
-  }
-  return parsed as T;
-}
-
-/** A readable message for any error thrown by the helpers above. */
 export function errorMessage(error: unknown): string {
-  if (error instanceof ApiError) return error.message;
   if (error instanceof Error) return error.message;
   return "Something went wrong.";
 }

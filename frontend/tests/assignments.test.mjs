@@ -1,0 +1,54 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import {
+  assignmentPath,
+  canDelete,
+  createPath,
+  createDeadline,
+  deadlinePatch,
+  deadlineState,
+  displayDeadline,
+  filterAssignments,
+} from "../lib/assignments.mjs";
+
+test("filter and sort personal deadlines without changing input", () => {
+  const rows = [
+    { course_id: "a", completion_status: "completed", personal_deadline: null },
+    { course_id: "a", completion_status: "not_started", personal_deadline: "2026-12-31T12:00:00Z" },
+    { course_id: "b", completion_status: "skipped", personal_deadline: null },
+  ];
+  assert.deepEqual(filterAssignments(rows, "a", ""), [rows[1], rows[0]]);
+  assert.deepEqual(filterAssignments(rows, "", "skipped"), [rows[2]]);
+});
+
+test("UTC display and explicit deadline clearing", () => {
+  assert.equal(displayDeadline("2026-12-31T12:00:00+07:00"), "2026-12-31T05:00:00.000Z");
+  assert.equal(displayDeadline(null), "Not set");
+  assert.deepEqual(deadlinePatch(""), { clear_deadline: true });
+  assert.deepEqual(deadlinePatch("2026-12-31T12:00"), {
+    personal_deadline: "2026-12-31T12:00:00.000Z",
+  });
+});
+
+test("missing dates are never overdue and terminal states are closed", () => {
+  const row = { completion_status: "not_started", personal_deadline: null };
+  assert.equal(deadlineState(row, Date.now()), "Unscheduled");
+  assert.equal(deadlineState({ ...row, completion_status: "skipped" }, Date.now()), "Closed");
+  assert.equal(deadlineState({ ...row, completion_status: "completed" }, Date.now()), "Closed");
+});
+
+test("API paths and deletion policy match PR 41", () => {
+  assert.equal(assignmentPath("a/b"), "/api/assignments/a%2Fb");
+  assert.equal(createPath("a/b"), "/api/courses/a%2Fb/assignments");
+  assert.equal(canDelete({ source: "provider" }), false);
+  assert.equal(canDelete({ source: "user" }), true);
+});
+
+test("create omits blank deadline while patch clears it", () => {
+  assert.deepEqual(createDeadline(""), {});
+  assert.deepEqual(createDeadline("2026-12-31T12:00"), {
+    personal_deadline: "2026-12-31T12:00:00.000Z",
+  });
+  assert.deepEqual(deadlinePatch(""), { clear_deadline: true });
+});

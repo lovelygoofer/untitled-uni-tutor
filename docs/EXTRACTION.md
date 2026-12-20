@@ -1,6 +1,6 @@
 # Tier-1 document extraction
 
-Deterministic text extraction for the Tier-1 formats of decision F10: issue #30 covers PDF, DOCX and importer HTML, and issue #37 adds plain text, Markdown, code and WebVTT/SRT captions. There is no OCR, no AI, no network access and no API route (U5 comes first). The approved design is `docs/specs/file-ingestion.md` §4–§9. Implementation choices for #30 were approved as D-023 (E1–E10) in `docs/DECISIONS.md`; the #37 choices T1–T2 are still open in `docs/specs/OPEN_QUESTIONS.md`. This page describes what is actually built and its limits.
+Deterministic text extraction for the Tier-1 formats of decision F10: issue #30 covers PDF, DOCX and importer HTML, and issue #37 adds plain text, Markdown, code and WebVTT/SRT captions. There is no OCR, no AI, no network access and no API route (U5 comes first). The approved design is `docs/specs/file-ingestion.md` §4–§9. Implementation choices for #30 were approved as D-023 (E1–E10) in `docs/DECISIONS.md`; the #37 choices T1–T2 were approved as D-024 in `docs/DECISIONS.md`. This page describes what is actually built and its limits.
 
 ## Supported formats
 

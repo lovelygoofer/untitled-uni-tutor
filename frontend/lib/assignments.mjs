@@ -15,11 +15,13 @@ export function displayDeadline(value) {
 export function filterAssignments(rows, course, status) {
   return rows
     .filter(
-      (row) => (!course || row.course_id === course) && (!status || row.completion_status === status),
+      (row) =>
+        (!course || row.course_id === course) && (!status || row.completion_status === status),
     )
     .sort(
       (a, b) =>
-        (deadlineTime(a.personal_deadline) ?? Infinity) - (deadlineTime(b.personal_deadline) ?? Infinity),
+        (deadlineTime(a.personal_deadline) ?? Infinity) -
+        (deadlineTime(b.personal_deadline) ?? Infinity),
     );
 }
 

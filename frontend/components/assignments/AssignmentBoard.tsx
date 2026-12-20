@@ -31,8 +31,7 @@ function initialDeadline(row: Assignment) {
 
 type Data = { assignments: Assignment[]; courses: Course[] };
 type Load =
-  | { state: "loading" | "unavailable" | "error"; message?: string }
-  | { state: "ready"; data: Data };
+  { state: "loading" | "unavailable" | "error"; message?: string } | { state: "ready"; data: Data };
 
 export function AssignmentBoard() {
   const [load, setLoad] = useState<Load>({ state: "loading" });
@@ -218,7 +217,9 @@ export function AssignmentBoard() {
           Refresh
         </button>
         {!rows.length && (
-          <p role="status">{assignments.length ? "No matching assignments." : "No assignments yet."}</p>
+          <p role="status">
+            {assignments.length ? "No matching assignments." : "No assignments yet."}
+          </p>
         )}
         <ul className="space-y-3">
           {rows.map((row) => (
@@ -232,10 +233,12 @@ export function AssignmentBoard() {
               </p>
               <p>Official deadline: {row.original_deadline ?? "Not supplied"}</p>
               <p>
-                Personal deadline: {displayDeadline(row.personal_deadline)} · {deadlineState(row, now)}
+                Personal deadline: {displayDeadline(row.personal_deadline)} ·{" "}
+                {deadlineState(row, now)}
               </p>
               <p>
-                Status: {label(row.completion_status)} · {row.needs_review ? "Needs review" : "No review flag"}
+                Status: {label(row.completion_status)} ·{" "}
+                {row.needs_review ? "Needs review" : "No review flag"}
               </p>
               {row.instructions && <p className="whitespace-pre-wrap">{row.instructions}</p>}
               <form

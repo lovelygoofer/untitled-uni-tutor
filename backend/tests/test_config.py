@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy import make_url
 
 from app.core.config import REPO_ROOT, Settings
 
@@ -10,13 +11,15 @@ def test_relative_database_path_resolves_against_repository_root():
     settings = Settings(database_url="sqlite:///./data/app.db")
 
     expected_path = (REPO_ROOT / "data" / "app.db").resolve()
-    assert settings.resolved_database_url == f"sqlite:///{expected_path}"
+    # Compare the parsed path: on Windows the rendered URL percent-encodes ":" and "\\".
+    assert make_url(settings.resolved_database_url).database == str(expected_path)
 
 
 def test_absolute_database_path_is_kept(tmp_path: Path):
-    url = f"sqlite:///{tmp_path / 'app.db'}"
+    path = tmp_path / "app.db"
+    resolved = Settings(database_url=f"sqlite:///{path}").resolved_database_url
 
-    assert Settings(database_url=url).resolved_database_url == url
+    assert make_url(resolved).database == str(path)
 
 
 def test_relative_storage_dir_resolves_against_repository_root():

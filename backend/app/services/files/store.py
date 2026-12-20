@@ -60,6 +60,7 @@ from app.services.files.errors import (
     StorageUnavailableError,
     StoredFileNotFoundError,
 )
+from app.services.files.sniff import detect
 from app.services.files.types import (
     MAX_ORIGINAL_FILENAME_LENGTH,
     OWNER_TYPES,
@@ -340,11 +341,14 @@ class FileStore:
             if row is not None:
                 return IngestResult(file=_to_info(row), deduplicated=True)
 
+            # Content sniffing (spec section 5): from the bytes only, never from names.
+            detection = detect(blob)
             row = StoredFile(
                 sha256=sha256,
                 size_bytes=size,
                 storage_relpath=blob_relpath(sha256),
-                detected_kind="unknown",
+                detected_kind=detection.kind,
+                detected_mime=detection.mime,
             )
             session.add(row)
             try:
@@ -512,6 +516,29 @@ class FileStore:
             handle.close()
             raise
         return handle
+
+    def local_path(self, file_id: str) -> Path:
+        """Absolute path of a stored file, for handing to a parser worker (spec section 8).
+
+        Internal use only: never put the result in an API response, log line or error
+        message. The same checks as ``open`` apply (regular file, size matches). The
+        file must be treated as read-only.
+        """
+        with self._session_factory() as session:
+            row = session.get(StoredFile, file_id)
+            if row is None:
+                raise StoredFileNotFoundError(file_id)
+            path = self._checked_row_path(row)
+            expected_size = row.size_bytes
+        with _fs_errors():
+            st = self._lstat_or_none(path)
+            if st is None:
+                raise BlobMissingError(file_id)
+            if not stat.S_ISREG(st.st_mode):
+                raise StorageIntegrityError("A stored file is not a regular file.")
+            if st.st_size != expected_size:
+                raise StorageIntegrityError("A stored file's size does not match its record.")
+        return path
 
     def verify(self, file_id: str) -> VerifyStatus:
         """Re-hash a stored file and compare it with its record. Never modifies anything."""

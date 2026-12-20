@@ -91,3 +91,24 @@ def test_invalid_size_limits_are_rejected(monkeypatch, value):
     monkeypatch.setenv("APP_UPLOAD_MAX_BYTES", value)
     with pytest.raises(ValidationError):
         Settings()
+
+
+def test_startup_sweeps_old_parser_workspaces(migrated_database_url, tmp_path):
+    settings = Settings(
+        env="test",
+        database_url=migrated_database_url,
+        storage_dir=tmp_path / "storage",
+        work_dir=tmp_path / "work",
+    )
+    assert_not_real_data(settings)
+    old = tmp_path / "work" / "parse" / "crashed-job"
+    old.mkdir(parents=True)
+    age(old, 7200)
+    fresh = tmp_path / "work" / "parse" / "running-job"
+    fresh.mkdir()
+
+    with TestClient(create_app(settings)):
+        pass
+
+    assert not old.exists()
+    assert fresh.exists()

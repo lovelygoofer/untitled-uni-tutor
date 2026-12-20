@@ -1,6 +1,6 @@
 # Open Questions for the Owner
 
-**Nothing is open right now.** Every question previously listed here was answered by the owner on PR #26 (2026-12-18) and recorded in `docs/DECISIONS.md`. Each spec's decision table shows the owner's answer next to the original recommendation.
+**Nothing is open right now.** E1–E10 (Tier-1 extraction, issue #30) were approved by the owner on 2026-12-20 and recorded as D-023. Every earlier question was answered by the owner on PR #26 (2026-12-18) and recorded in `docs/DECISIONS.md`. Each spec's decision table shows the owner's answer next to the original recommendation.
 
 | Prefix | Specification | Issue | Recorded as |
 |---|---|---|---|
@@ -13,6 +13,7 @@
 | U1–U7 | [Optional authentication and multi-user](auth-multi-user.md) | #11 | D-019 |
 | C1–C8 | [Optional cloud deployment](cloud-deployment.md) | #12 | D-020 |
 | Q1–Q3 | Process and implementation order | — | D-021 |
+| E1–E10 | [Tier-1 extraction implementation](../EXTRACTION.md) | #30 | D-023 |
 
 ## Answers that changed or tightened a recommendation
 - **D9, F10 (added 2026-12-18):** reconcile the specs with the Phase 0 issues: Web mode is built first (#31), and Tier 1 also covers DOCX and importer HTML (#30). The G6 "not equivalent" case was confirmed as weak evidence.
@@ -25,6 +26,7 @@
 - **N3, N9:** sample thresholds are heuristics; the model may only choose error categories from a fixed list.
 - **X2, X6:** the WebAssembly runtime is only a candidate until the spike passes; never fall back to host subprocesses; fail closed if limits can't be enforced.
 - **U5:** hardening before the first state-changing endpoint, treated as defence in depth.
+- **E9 (2026-12-20):** on Linux and Windows, an extraction fails safely (`memory_limit_unavailable`) when the memory limit can't be applied, instead of parsing without it (the recommendation was to continue). macOS is unsupported for this target.
 - **C3, C5:** no recurring hosting costs without a separate decision; local backup/restore first.
 
 Approval is at specification level only and does not authorize implementing optional or deferred features early.

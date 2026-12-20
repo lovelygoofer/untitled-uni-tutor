@@ -13,7 +13,10 @@ from starlette.concurrency import run_in_threadpool
 from app.api.router import api_router
 from app.core.config import APP_NAME, APP_VERSION, Settings, get_settings
 from app.core.errors import register_exception_handlers
-from app.services.files.startup import collect_garbage_at_startup
+from app.services.files.startup import (
+    collect_garbage_at_startup,
+    sweep_parse_workspaces_at_startup,
+)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -23,6 +26,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         # Recover from interrupted file writes/deletes before serving (FileStore GC).
         await run_in_threadpool(collect_garbage_at_startup, settings)
+        await run_in_threadpool(sweep_parse_workspaces_at_startup, settings)
         yield
 
     app = FastAPI(

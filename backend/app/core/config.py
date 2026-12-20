@@ -51,6 +51,25 @@ class Settings(BaseSettings):
     course_resource_max_bytes: int = Field(
         default=DEFAULT_COURSE_RESOURCE_MAX_BYTES, gt=0, le=MAX_CONFIGURABLE_FILE_BYTES
     )
+    # Scratch space for parser jobs (data/tmp/parse/<job>); swept at startup.
+    work_dir: Path = Path("./data/tmp")
+
+    # Document extraction limits (docs/specs/file-ingestion.md sections 7 and 8).
+    # All are checked before the expensive step they protect.
+    extraction_timeout_seconds: int = Field(default=120, gt=0, le=3600)
+    # Address-space cap for the parser process (Linux/macOS only; ignored on Windows).
+    extraction_memory_limit_mb: int = Field(default=2048, ge=256, le=65536)
+    extraction_max_chars: int = Field(default=5_000_000, gt=0, le=100_000_000)
+    pdf_max_pages: int = Field(default=1000, gt=0, le=100_000)
+    docx_max_entries: int = Field(default=1000, gt=0, le=100_000)
+    docx_max_uncompressed_bytes: int = Field(
+        default=100 * MIB, gt=0, le=MAX_CONFIGURABLE_FILE_BYTES
+    )
+    docx_max_compression_ratio: int = Field(default=100, gt=0, le=10_000)
+    html_max_bytes: int = Field(default=10 * MIB, gt=0, le=MAX_CONFIGURABLE_FILE_BYTES)
+    html_max_elements: int = Field(default=200_000, gt=0, le=10_000_000)
+    html_max_depth: int = Field(default=512, gt=0, le=10_000)
+
     # Comma-separated list of browser origins allowed to call the API.
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
@@ -76,6 +95,12 @@ class Settings(BaseSettings):
         if self.storage_dir.is_absolute():
             return self.storage_dir
         return (REPO_ROOT / self.storage_dir).resolve()
+
+    @property
+    def resolved_work_dir(self) -> Path:
+        if self.work_dir.is_absolute():
+            return self.work_dir
+        return (REPO_ROOT / self.work_dir).resolve()
 
     @property
     def cors_origin_list(self) -> list[str]:

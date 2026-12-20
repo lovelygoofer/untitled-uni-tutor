@@ -114,7 +114,7 @@ export function confirmDelete(row, confirm) {
   return (
     canDelete(row) &&
     confirm(
-      "Delete this personal assignment? This cannot be undone and may remove associated work.",
+      "Delete this personal assignment and all its drafts and submitted attempts? This cannot be undone.",
     )
   );
 }

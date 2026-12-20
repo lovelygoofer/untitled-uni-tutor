@@ -25,6 +25,7 @@ import {
   type SyllabusItem,
 } from "@/lib/api/courses";
 import { createMutationGate } from "@/lib/assignments.mjs";
+import { updateCoursework, replaceRecord } from "@/lib/coursework.mjs";
 import { safeSourceUrl, sections } from "@/lib/workspace.mjs";
 
 type Tab = (typeof sections)[number]["id"];
@@ -234,7 +235,13 @@ function SyllabusRow({
   );
 }
 
-function NewAssignmentForm({ courseId, onCreated }: { courseId: string; onCreated: (assignment: Assignment) => void }) {
+function NewAssignmentForm({
+  courseId,
+  onCreated,
+}: {
+  courseId: string;
+  onCreated: (assignment: Assignment) => void;
+}) {
   const [title, setTitle] = useState("");
   const [deadline, setDeadline] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -250,11 +257,11 @@ function NewAssignmentForm({ courseId, onCreated }: { courseId: string; onCreate
     try {
       await gate.run(async () => {
         const created = await createAssignment(courseId, {
-        title,
-        personal_deadline: deadline ? new Date(deadline).toISOString() : undefined,
-      });
-      setTitle("");
-      setDeadline("");
+          title,
+          personal_deadline: deadline ? new Date(deadline).toISOString() : undefined,
+        });
+        setTitle("");
+        setDeadline("");
         onCreated(created);
       });
     } catch (e) {
@@ -308,11 +315,7 @@ export function CourseWorkspace({ courseId }: { courseId: string }) {
   const [busy, setBusy] = useState(false);
 
   function updateAssignments(update: (previous: Assignment[]) => Assignment[]) {
-    setCourse((current) => {
-      if (!current) return current;
-      const assignments = update(current.assignments);
-      return { ...current, assignments, progress: { ...current.progress, assignments_total: assignments.length, assignments_completed: assignments.filter((a) => a.completion_status === "completed").length } };
-    });
+    setCourse(updateCoursework(courseId, "assignments", update));
   }
 
   useEffect(() => {
@@ -535,11 +538,7 @@ export function CourseWorkspace({ courseId }: { courseId: string }) {
                     depth={depthOf(item.id)}
                     resources={byItem.get(item.id) ?? []}
                     onChange={(updated) => {
-                      setCourse((current) => {
-                        if (!current) return current;
-                        const syllabus = current.syllabus.map((i) => i.id === updated.id ? updated : i);
-                        return { ...current, syllabus, progress: { ...current.progress, syllabus_completed: syllabus.filter((i) => i.completion_status === "completed").length } };
-                      });
+                      setCourse(updateCoursework(courseId, "syllabus", replaceRecord(updated)));
                     }}
                   />
                 ))}
@@ -567,7 +566,10 @@ export function CourseWorkspace({ courseId }: { courseId: string }) {
             ) : (
               <p className="text-sm text-stone-500">No assignments yet.</p>
             )}
-            <NewAssignmentForm courseId={course.id} onCreated={(created) => updateAssignments((previous) => [...previous, created])} />
+            <NewAssignmentForm
+              courseId={course.id}
+              onCreated={(created) => updateAssignments((previous) => [...previous, created])}
+            />
           </Panel>
         ) : null}
 

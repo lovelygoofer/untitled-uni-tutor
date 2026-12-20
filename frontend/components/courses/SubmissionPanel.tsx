@@ -107,7 +107,7 @@ export function SubmissionPanel({
   onBusyChange,
 }: {
   assignmentId: string;
-  onSubmitted: () => void;
+  onSubmitted: () => Promise<void>;
   disabled?: boolean;
   onBusyChange?: (busy: boolean) => void;
 }) {
@@ -116,14 +116,25 @@ export function SubmissionPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const gate = useMemo(() => createMutationGate(), []);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     if (busy) return;
     let cancelled = false;
     listSubmissions(assignmentId)
-      .then((r) => !cancelled && setSubmissions(r.submissions))
-      .catch((e) => !cancelled && setError(errorMessage(e)));
+      .then((r) => {
+        if (!cancelled) {
+          setSubmissions(r.submissions);
+          setLoadError(null);
+        }
+      })
+      .catch((e) => {
+        if (!cancelled) {
+          setSubmissions(null);
+          setLoadError(errorMessage(e));
+        }
+      });
     return () => {
       cancelled = true;
     };
@@ -146,21 +157,13 @@ export function SubmissionPanel({
     onBusyChange?.(true);
     setError(null);
     try {
-      await gate.run(async () => {
-        try {
-          await fn();
-        } finally {
-          try {
-            setSubmissions((await listSubmissions(assignmentId)).submissions);
-          } catch (error) {
-            setSubmissions(null);
-            throw error;
-          }
-        }
-      });
+      // Invalidate the old draft immediately. The read effect reloads when busy clears.
+      setSubmissions(null);
+      await gate.run(fn);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
+      setReloadKey((k) => k + 1);
       setBusy(false);
       onBusyChange?.(false);
     }
@@ -238,11 +241,11 @@ export function SubmissionPanel({
         </Button>
         {draft ? (
           <Button
-            disabled={busy || !draft.files.length}
+            disabled={busy || disabled || !draft.files.length}
             onClick={() =>
               void run(async () => {
                 await submitSubmission(draft.id);
-                onSubmitted();
+                await onSubmitted();
               })
             }
           >
@@ -251,7 +254,15 @@ export function SubmissionPanel({
         ) : null}
         {busy ? <span className="text-xs text-stone-500">Working…</span> : null}
       </div>
-      {submissions === null ? <Button disabled={busy} onClick={() => setReloadKey((k) => k + 1)}>Reload submissions</Button> : null}
+      {loadError ? (
+        <>
+          {" "}
+          <p role="alert">{loadError}</p>
+          <Button disabled={busy} onClick={() => setReloadKey((k) => k + 1)}>
+            Reload submissions
+          </Button>
+        </>
+      ) : null}
       {error ? <p className="mt-2 text-xs text-red-700">{error}</p> : null}
       {past.length ? (
         <div className="mt-3 border-t border-stone-200 pt-2">

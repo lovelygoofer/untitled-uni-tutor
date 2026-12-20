@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/Button";
 import { errorMessage } from "@/lib/api/client";
 import {
   deleteAssignment,
+  getCourse,
   patchAssignment,
   resourceFileUrl,
   type Assignment,
@@ -15,7 +16,13 @@ import {
   type Resource,
 } from "@/lib/api/courses";
 
-import { createMutationGate, confirmDelete } from "@/lib/assignments.mjs";
+import {
+  deadlineEdit,
+  saveDeadline,
+  replaceRecord,
+  submittedAssignment,
+} from "@/lib/coursework.mjs";
+import { canDelete, createMutationGate, confirmDelete } from "@/lib/assignments.mjs";
 
 const STATUS_LABELS: Record<CompletionStatus, string> = {
   not_started: "Not started",
@@ -23,14 +30,6 @@ const STATUS_LABELS: Record<CompletionStatus, string> = {
   completed: "Completed",
   skipped: "Skipped",
 };
-
-/** `2026-12-30T17:00` in the browser's time zone, for <input type="datetime-local">. */
-function toLocalInput(iso: string | null): string {
-  if (!iso) return "";
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
 
 export function deadlineTone(a: Assignment): string {
   if (!a.personal_deadline || a.completion_status === "completed") return "text-stone-500";
@@ -72,17 +71,24 @@ function Row({
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
   const [submissionBusy, setSubmissionBusy] = useState(false);
-  const persisted = toLocalInput(a.personal_deadline);
+  const edit = deadlineEdit(a.personal_deadline, draft);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
 
-  async function update(body: Parameters<typeof patchAssignment>[1]) {
+  async function refreshSubmitted() {
+    try {
+      onChange(await submittedAssignment(a, getCourse));
+      setRefreshError(null);
+    } catch (e) {
+      setRefreshError(errorMessage(e));
+    }
+  }
+
+  async function run(action: () => Promise<void>) {
     if (submissionBusy || gate.isBusy()) return;
     setBusy(true);
     setError(null);
     try {
-      await gate.run(async () => {
-        onChange(await patchAssignment(a.id, body));
-        if ("personal_deadline" in body || "clear_deadline" in body) setDraft(null);
-      });
+      await gate.run(action);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -90,20 +96,17 @@ function Row({
     }
   }
 
-  async function remove() {
-    if (submissionBusy || gate.isBusy() || !confirmDelete(a, (message) => window.confirm(message))) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await gate.run(async () => {
-        await deleteAssignment(a.id);
-        onDelete(a.id);
-      });
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
+  function update(body: Parameters<typeof patchAssignment>[1]) {
+    return run(async () => onChange(await patchAssignment(a.id, body)));
+  }
+
+  function remove() {
+    if (submissionBusy || gate.isBusy() || !confirmDelete(a, (message) => window.confirm(message)))
+      return;
+    return run(async () => {
+      await deleteAssignment(a.id);
+      onDelete(a.id);
+    });
   }
 
   return (
@@ -183,13 +186,7 @@ function Row({
               assignmentId={a.id}
               disabled={busy}
               onBusyChange={setSubmissionBusy}
-              onSubmitted={() =>
-                onChange({
-                  ...a,
-                  completion_status: "completed",
-                  completed_at: new Date().toISOString(),
-                })
-              }
+              onSubmitted={refreshSubmitted}
             />
           ) : null}
         </div>
@@ -198,16 +195,39 @@ function Row({
           <input
             type="datetime-local"
             className={`rounded border border-stone-300 px-2 py-1 text-xs ${deadlineTone(a)}`}
-            value={draft ?? persisted}
+            value={edit.value}
             disabled={busy || submissionBusy}
             onChange={(e) => setDraft(e.target.value)}
           />
-          <span className="block">Saved: {persisted || "Not set"} (local time)</span>
-          {draft !== null && draft !== persisted ? (
+          <span className="block">Saved: {edit.persisted || "Not set"} (local time)</span>
+          {edit.dirty ? (
             <span className="block">
               Unsaved draft
-              <Button disabled={busy || submissionBusy} onClick={() => void update(draft ? { personal_deadline: new Date(draft).toISOString() } : { clear_deadline: true })}>Save / retry</Button>
-              <Button disabled={busy || submissionBusy} onClick={() => { setDraft(null); setError(null); }}>Revert</Button>
+              <Button
+                disabled={busy || submissionBusy}
+                onClick={() =>
+                  void run(async () =>
+                    onChange(
+                      await saveDeadline(
+                        edit.value,
+                        (body) => patchAssignment(a.id, body),
+                        () => setDraft(null),
+                      ),
+                    ),
+                  )
+                }
+              >
+                Save / retry
+              </Button>
+              <Button
+                disabled={busy || submissionBusy}
+                onClick={() => {
+                  setDraft(null);
+                  setError(null);
+                }}
+              >
+                Revert
+              </Button>
             </span>
           ) : null}
         </label>
@@ -226,14 +246,30 @@ function Row({
             ))}
           </select>
         </label>
-        {a.source === "user" ? (
-          <Button disabled={busy || submissionBusy} onClick={remove} aria-label={`Delete ${a.title}`}>
+        {canDelete(a) ? (
+          <Button
+            disabled={busy || submissionBusy}
+            onClick={remove}
+            aria-label={`Delete ${a.title}`}
+          >
             Delete
           </Button>
         ) : null}
       </div>
+      {refreshError && (
+        <div role="alert">
+          Submitted, but assignment status could not be refreshed. {refreshError}
+          <Button disabled={busy || submissionBusy} onClick={() => void run(refreshSubmitted)}>
+            Reload status
+          </Button>
+        </div>
+      )}
       {busy ? <p role="status">Saving…</p> : null}
-      {error ? <p role="alert" className="mt-1 text-xs text-red-700">{error}</p> : null}
+      {error ? (
+        <p role="alert" className="mt-1 text-xs text-red-700">
+          {error}
+        </p>
+      ) : null}
     </li>
   );
 }
@@ -258,9 +294,7 @@ export function AssignmentTable({
           assignment={a}
           resources={byId}
           showCourse={showCourse}
-          onChange={(updated) =>
-            onChange((assignments) => assignments.map((x) => (x.id === updated.id ? { ...x, ...updated } : x)))
-          }
+          onChange={(updated) => onChange(replaceRecord(updated))}
           onDelete={(id) => onChange((assignments) => assignments.filter((x) => x.id !== id))}
         />
       ))}

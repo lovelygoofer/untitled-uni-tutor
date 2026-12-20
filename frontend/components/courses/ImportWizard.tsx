@@ -710,7 +710,7 @@ export function ImportWizard() {
         setRestoreError(null);
       })
       .catch((error) => {
-        if (!pollTracker.current.isCurrent(token) || controller.signal.aborted) return;
+        if (!restoreTracker.current.isCurrent(token) || controller.signal.aborted) return;
         setRestoreState(isNotFound(error) ? "not_found" : "error");
         setRestoreError(errorMessage(error));
       });

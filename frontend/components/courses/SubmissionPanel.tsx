@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
 import { errorMessage } from "@/lib/api/client";
@@ -18,6 +18,8 @@ import {
   type SubmissionFile,
 } from "@/lib/api/courses";
 
+import { createMutationGate } from "@/lib/assignments.mjs";
+
 const EXTRACTION_LABEL: Record<string, string> = {
   pending: "reading text…",
   succeeded: "text extracted",
@@ -34,11 +36,13 @@ const EXTRACTION_LABEL: Record<string, string> = {
 function FileRow({
   file,
   editable,
+  disabled,
   onRemove,
   onRetry,
 }: {
   file: SubmissionFile;
   editable: boolean;
+  disabled: boolean;
   onRemove: (id: string) => void;
   onRetry: (id: string) => void;
 }) {
@@ -70,6 +74,7 @@ function FileRow({
           <button
             type="button"
             className="text-xs text-stone-700 underline"
+            disabled={disabled}
             onClick={() => onRetry(file.id)}
           >
             Retry extraction
@@ -79,6 +84,7 @@ function FileRow({
           <button
             type="button"
             className="text-xs text-red-700 underline"
+            disabled={disabled}
             onClick={() => onRemove(file.id)}
           >
             Remove
@@ -97,18 +103,23 @@ function FileRow({
 export function SubmissionPanel({
   assignmentId,
   onSubmitted,
+  disabled = false,
+  onBusyChange,
 }: {
   assignmentId: string;
   onSubmitted: () => void;
+  disabled?: boolean;
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const [submissions, setSubmissions] = useState<Submission[] | null>(null);
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const gate = useMemo(() => createMutationGate(), []);
   const [reloadKey, setReloadKey] = useState(0);
-  const reload = () => setReloadKey((k) => k + 1);
 
   useEffect(() => {
+    if (busy) return;
     let cancelled = false;
     listSubmissions(assignmentId)
       .then((r) => !cancelled && setSubmissions(r.submissions))
@@ -116,29 +127,42 @@ export function SubmissionPanel({
     return () => {
       cancelled = true;
     };
-  }, [assignmentId, reloadKey]);
+  }, [assignmentId, reloadKey, busy]);
 
   // Text extraction runs in the background; check again until it has finished.
   const pending = submissions?.some((s) => s.files.some((f) => f.extraction_status === "pending"));
   useEffect(() => {
-    if (!pending) return;
+    if (!pending || busy) return;
     const timer = setTimeout(() => setReloadKey((k) => k + 1), 1500);
     return () => clearTimeout(timer);
-  }, [pending, submissions]);
+  }, [pending, submissions, busy]);
 
   const draft = submissions?.find((s) => s.status === "draft") ?? null;
   const past = submissions?.filter((s) => s.status !== "draft") ?? [];
 
   async function run(fn: () => Promise<unknown>) {
+    if (disabled || submissions === null || gate.isBusy()) return;
     setBusy(true);
+    onBusyChange?.(true);
     setError(null);
     try {
-      await fn();
+      await gate.run(async () => {
+        try {
+          await fn();
+        } finally {
+          try {
+            setSubmissions((await listSubmissions(assignmentId)).submissions);
+          } catch (error) {
+            setSubmissions(null);
+            throw error;
+          }
+        }
+      });
     } catch (e) {
       setError(errorMessage(e));
     } finally {
       setBusy(false);
-      reload();
+      onBusyChange?.(false);
     }
   }
 
@@ -167,6 +191,7 @@ export function SubmissionPanel({
               key={f.id}
               file={f}
               editable
+              disabled={busy || disabled}
               onRemove={(id) => void run(() => removeSubmissionFile(id))}
               onRetry={(id) => void run(() => retrySubmissionExtraction(id))}
             />
@@ -180,7 +205,7 @@ export function SubmissionPanel({
             type="file"
             multiple
             className="sr-only"
-            disabled={busy}
+            disabled={busy || disabled || submissions === null}
             onChange={(e) => {
               onFiles(e.target.files);
               e.target.value = "";
@@ -191,6 +216,7 @@ export function SubmissionPanel({
       <label className="mt-2 block text-xs text-stone-600">
         <span className="block">Or type your answer (Markdown, LaTeX allowed)</span>
         <textarea
+          disabled={busy || disabled || submissions === null}
           value={typed}
           onChange={(e) => setTyped(e.target.value)}
           rows={3}
@@ -199,7 +225,7 @@ export function SubmissionPanel({
       </label>
       <div className="mt-2 flex flex-wrap gap-2">
         <Button
-          disabled={busy || !typed.trim()}
+          disabled={busy || disabled || submissions === null || !typed.trim()}
           onClick={() =>
             void run(async () => {
               const d = await ensureDraft();
@@ -225,6 +251,7 @@ export function SubmissionPanel({
         ) : null}
         {busy ? <span className="text-xs text-stone-500">Working…</span> : null}
       </div>
+      {submissions === null ? <Button disabled={busy} onClick={() => setReloadKey((k) => k + 1)}>Reload submissions</Button> : null}
       {error ? <p className="mt-2 text-xs text-red-700">{error}</p> : null}
       {past.length ? (
         <div className="mt-3 border-t border-stone-200 pt-2">
@@ -240,6 +267,7 @@ export function SubmissionPanel({
                     key={f.id}
                     file={f}
                     editable={false}
+                    disabled={busy || disabled}
                     onRemove={() => undefined}
                     onRetry={(id) => void run(() => retrySubmissionExtraction(id))}
                   />

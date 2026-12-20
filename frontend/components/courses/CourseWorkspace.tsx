@@ -307,7 +307,7 @@ export function CourseWorkspace({ courseId }: { courseId: string }) {
   async function remove() {
     if (
       !window.confirm(
-        "Remove this course, its progress and its downloaded files from this computer?",
+        "Remove this course, your progress and submissions for it, and its downloaded files from this computer?",
       )
     )
       return;

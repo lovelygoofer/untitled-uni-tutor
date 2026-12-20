@@ -14,7 +14,7 @@ from app.core.config import Settings, get_settings
 from app.db.session import create_db_engine, get_db
 from app.main import create_app
 from app.models.course import Assignment, Course
-from app.models.stored_file import FileReference
+from app.models.stored_file import FileReference, StoredFile
 from app.services.extraction.service import ExtractionService, get_extraction_service
 from app.services.files import get_file_store
 from app.services.files.store import FileStore
@@ -173,3 +173,16 @@ def test_empty_submission_cannot_be_submitted_and_drafts_can_be_discarded(ctx):
     assert client.get(f"/api/assignments/{assignment_id}/submissions").json()["submissions"] == []
     with ctx["factory"]() as s:
         assert not list(s.scalars(select(FileReference)))
+
+
+def test_removing_a_course_releases_its_submission_files(ctx):
+    client, assignment_id = ctx["client"], ctx["assignment_id"]
+    draft = client.post(f"/api/assignments/{assignment_id}/submissions", json={}).json()
+    assert upload(client, draft["id"], "answer.pdf", SAMPLE_PDF.read_bytes()).status_code == 201
+    assert client.post(f"/api/submissions/{draft['id']}/submit").status_code == 200
+    with ctx["factory"]() as s:
+        course_id = s.get(Assignment, assignment_id).course_id
+    assert client.delete(f"/api/courses/{course_id}").status_code == 204
+    with ctx["factory"]() as s:
+        assert not list(s.scalars(select(FileReference)))
+        assert not list(s.scalars(select(StoredFile)))

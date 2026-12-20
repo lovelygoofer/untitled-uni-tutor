@@ -12,6 +12,7 @@ from app.core.errors import AppError
 from app.db.session import get_db
 from app.db.types import utc_now
 from app.models.course import Assignment, Course, ImportRun, Resource, SyllabusItem
+from app.models.submission import Submission, SubmissionFile
 from app.schemas.courses import (
     AssignmentCreate,
     AssignmentPatch,
@@ -153,7 +154,7 @@ def refresh_course(course_id: str, db: Db, service: Service) -> dict[str, Any]:
 
 @router.delete("/courses/{course_id}", status_code=204)
 def delete_course(course_id: str, db: Db, store: Store) -> None:
-    """Remove a course and its rows; downloaded files go when nothing else uses them."""
+    """Remove a course, its rows and its submissions; files go when nothing else uses them."""
     course = _course_or_404(db, course_id)
     active = db.scalars(
         select(ImportRun).where(
@@ -169,6 +170,17 @@ def delete_course(course_id: str, db: Db, store: Store) -> None:
             res.file_id = None
             db.flush()
             store.remove_reference(db, file_id, FileOwnerRef("resource", res.id))
+    submission_files = db.scalars(
+        select(SubmissionFile)
+        .join(Submission, Submission.id == SubmissionFile.submission_id)
+        .join(Assignment, Assignment.id == Submission.assignment_id)
+        .where(Assignment.course_id == course_id)
+    ).all()
+    for row in submission_files:
+        file_id, row_id = row.file_id, row.id
+        db.delete(row)
+        db.flush()
+        store.remove_reference(db, file_id, FileOwnerRef("submission_file", row_id))
     db.delete(course)
     db.commit()
 

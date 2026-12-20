@@ -108,3 +108,13 @@ export async function withRollback(action, rollback) {
     throw error;
   }
 }
+
+/** The confirmation step is only reachable for records created by the user. */
+export function confirmDelete(row, confirm) {
+  return (
+    canDelete(row) &&
+    confirm(
+      "Delete this personal assignment? This cannot be undone and may remove associated work.",
+    )
+  );
+}

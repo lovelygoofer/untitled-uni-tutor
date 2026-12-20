@@ -6,6 +6,7 @@ import { ApiError, apiGet, apiWrite } from "@/lib/api/client";
 import {
   assignmentPath,
   canDelete,
+  confirmDelete,
   createPath,
   deadlinePatch,
   createDeadline,
@@ -110,11 +111,7 @@ function AssignmentEditor({
             disabled={busy}
             onClick={() => {
               if (busy) return;
-              if (
-                window.confirm(
-                  "Delete this personal assignment? This cannot be undone and may remove associated work.",
-                )
-              ) {
+              if (confirmDelete(row, (message) => window.confirm(message))) {
                 void mutate(() => apiWrite<void>(assignmentPath(row.id), "DELETE"));
               }
             }}

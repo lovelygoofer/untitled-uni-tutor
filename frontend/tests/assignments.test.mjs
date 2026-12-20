@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
   assignmentPath,
   canDelete,
+  confirmDelete,
   createPath,
   createDeadline,
   createMutationGate,
@@ -109,8 +110,18 @@ test("stale refresh responses cannot replace newer server state", () => {
   assert.equal(requests.isCurrent(latest), false);
 });
 
-test("deletion is allowed only for user records and requires explicit confirmation", () => {
-  assert.equal(canDelete({ source: "user" }), true);
-  assert.equal(canDelete({ source: "provider" }), false);
-  // Confirmation is handled by the UI before the centralized write is invoked.
+test("deletion requires user origin and an affirmative confirmation", () => {
+  let prompts = 0;
+  const decline = () => {
+    prompts += 1;
+    return false;
+  };
+  assert.equal(confirmDelete({ source: "provider" }, decline), false);
+  assert.equal(prompts, 0);
+  assert.equal(confirmDelete({ source: "user" }, decline), false);
+  assert.equal(prompts, 1);
+  assert.equal(confirmDelete({ source: "user" }, (message) => {
+    assert.match(message, /cannot be undone/);
+    return true;
+  }), true);
 });

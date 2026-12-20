@@ -48,3 +48,4 @@ export function persistedEditValues(
   row: Pick<Assignment, "personal_deadline" | "completion_status">,
 ): { deadline: string; status: Status };
 export function withRollback<T>(action: () => Promise<T>, rollback: () => void): Promise<T>;
+export function confirmDelete(row: Assignment, confirm: (message: string) => boolean): boolean;

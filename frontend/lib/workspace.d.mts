@@ -7,6 +7,6 @@ export interface CourseSummary {
 }
 
 export const sections: readonly { id: string; label: string; description: string }[];
-export function courseHref(id: string): string;
+export function courseHref(id: string): string | null;
 export function safeSourceUrl(value: string): string | null;
 export function filterCourses(courses: readonly CourseSummary[], query: string): CourseSummary[];

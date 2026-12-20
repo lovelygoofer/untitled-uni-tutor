@@ -10,16 +10,16 @@ The following are required capabilities, not proposed or implemented URL paths.
 Confirm exact paths, response schemas, pagination and identifiers from the
 importer OpenAPI before connecting them.
 
-| Capability | Minimum data needed by UI |
-| --- | --- |
-| List imported courses | Stable local ID, title, code, edition, source URL; distinguish successful empty list from error |
-| Read one course | Same identity, description, source attribution; explicit not-found response |
-| Official syllabus | Ordered sections/items, source text and URL, original dates |
-| Lectures and readings | Stable item IDs, title, sequence, syllabus association, source links and resource references |
-| Assignments | Stable ID, title, instructions, official deadline and personal deadline separately; solution visibility |
-| Resources | ID, title, type, original URL, license/attribution, download state, permitted local-open mechanism |
-| Upcoming deadlines | Course/item identity, personal due date, completion status, timezone semantics |
-| Progress | Completed and eligible item counts, or documented equivalent; distinguish unknown from zero |
+| Capability            | Minimum data needed by UI                                                                               |
+| --------------------- | ------------------------------------------------------------------------------------------------------- |
+| List imported courses | Stable local ID, title, code, edition, source URL; distinguish successful empty list from error         |
+| Read one course       | Same identity, description, source attribution; explicit not-found response                             |
+| Official syllabus     | Ordered sections/items, source text and URL, original dates                                             |
+| Lectures and readings | Stable item IDs, title, sequence, syllabus association, source links and resource references            |
+| Assignments           | Stable ID, title, instructions, official deadline and personal deadline separately; solution visibility |
+| Resources             | ID, title, type, original URL, license/attribution, download state, permitted local-open mechanism      |
+| Upcoming deadlines    | Course/item identity, personal due date, completion status, timezone semantics                          |
+| Progress              | Completed and eligible item counts, or documented equivalent; distinguish unknown from zero             |
 
 CourseDirectory accepts explicit unavailable/loading/error/ready states. Its
 ready state renders and filters supplied course summaries, with links to the

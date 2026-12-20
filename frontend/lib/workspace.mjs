@@ -5,10 +5,15 @@ export const sections = [
   { id: "lectures", label: "Lectures", description: "Original lectures and associated materials." },
   { id: "readings", label: "Readings", description: "Required and recommended reading materials." },
   { id: "assignments", label: "Assignments", description: "Coursework and personal deadlines." },
-  { id: "resources", label: "Resources", description: "Source links, download status and licensing." },
+  {
+    id: "resources",
+    label: "Resources",
+    description: "Source links, download status and licensing.",
+  },
 ];
 
 export function courseHref(id) {
+  if (!id || id === "." || id === "..") return null;
   return "/courses/" + encodeURIComponent(id);
 }
 

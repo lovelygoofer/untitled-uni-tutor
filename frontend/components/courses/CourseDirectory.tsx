@@ -57,7 +57,7 @@ export function CourseDirectory({ state }: { state: DirectoryState }) {
           {courses.map((course) => (
             <li key={course.id}>
               <Link
-                href={courseHref(course.id)}
+                href={courseHref(course.id) ?? "/courses"}
                 className="block rounded-lg border border-stone-200 bg-white p-4 hover:border-stone-500"
               >
                 <p className="text-xs text-stone-500">{course.code}</p>

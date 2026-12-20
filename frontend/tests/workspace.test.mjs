@@ -12,6 +12,9 @@ test("workspace exposes all six MVP sections", () => {
 
 test("course links encode identifiers as a single path segment", () => {
   assert.equal(courseHref("a/b?c"), "/courses/a%2Fb%3Fc");
+  for (const id of ["", ".", ".."]) {
+    assert.equal(courseHref(id), null);
+  }
 });
 
 test("source links reject executable URLs and embedded credentials", () => {

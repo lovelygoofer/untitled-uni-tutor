@@ -38,6 +38,7 @@ export function CourseWorkspace({ course }: { course?: CourseSummary }) {
             key={item.id}
             type="button"
             aria-pressed={active === item.id}
+            aria-controls="course-section"
             onClick={() => setActive(item.id)}
             className={
               "rounded-lg px-3 py-2 text-sm " +
@@ -50,8 +51,8 @@ export function CourseWorkspace({ course }: { course?: CourseSummary }) {
           </button>
         ))}
       </nav>
-      <div className="space-y-4">
-        <Panel title={section.label}>
+      <div id="course-section" className="space-y-4" aria-live="polite">
+        <Panel title={section.label} headingId="course-section-heading">
           <EmptyState
             title="Course records not connected"
             description={section.description + " This section awaits the corresponding read API."}

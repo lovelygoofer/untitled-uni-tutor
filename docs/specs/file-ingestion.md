@@ -313,7 +313,7 @@ Answered by the owner on PR #26 and recorded as D-014 in `docs/DECISIONS.md`.
 | E9 | Worker memory limit | `RLIMIT_AS` on Linux, a Job Object memory limit on Windows, none on macOS. If the limit can't be set, keep parsing. | **Accepted with a change:** on Linux and Windows, fail safely (`memory_limit_unavailable`) instead of parsing without the limit. macOS is unsupported for this target (§8). |
 | E10 | lxml / GNU libiconv (LGPL-2.1) | Keep lxml, document the finding, and run the repeatable audit in CI. | **Accepted.** A separate compliance review is required before distributing a bundled application. |
 
-**Implementation notes for #37 (pending owner answers to T1–T2 in `OPEN_QUESTIONS.md`):**
+**Implementation notes for #37 (T1–T2 accepted by the owner as D-024):**
 - `Parser.parse` takes a `hints` argument next to `limits` and `ocr`: plain / Markdown / code, and the language for code. It is chosen from the file's name, the only signal, since the bytes can't tell these formats apart. It is part of the extraction fingerprint.
 - Text lines longer than `APP_TEXT_MAX_LINE_CHARS` (default 100,000) are cut, with the warning `line_truncated` (status `partial`).
 

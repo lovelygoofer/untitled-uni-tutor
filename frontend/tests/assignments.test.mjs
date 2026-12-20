@@ -70,7 +70,12 @@ test("overlapping writes are rejected synchronously and the gate releases afterw
       }),
   );
   assert.equal(gate.isBusy(), true);
-  assert.deepEqual(await gate.run(async () => { calls += 1; }), { started: false });
+  assert.deepEqual(
+    await gate.run(async () => {
+      calls += 1;
+    }),
+    { started: false },
+  );
   assert.equal(calls, 1);
   complete("saved");
   assert.deepEqual(await first, { started: true, value: "saved" });
@@ -91,7 +96,9 @@ test("failed write releases the lock and restores the last persisted edit", asyn
         async () => {
           throw new Error("backend rejected deadline");
         },
-        () => { draft = persistedEditValues(server); },
+        () => {
+          draft = persistedEditValues(server);
+        },
       ),
     ),
     /backend rejected deadline/,
@@ -120,8 +127,11 @@ test("deletion requires user origin and an affirmative confirmation", () => {
   assert.equal(prompts, 0);
   assert.equal(confirmDelete({ source: "user" }, decline), false);
   assert.equal(prompts, 1);
-  assert.equal(confirmDelete({ source: "user" }, (message) => {
-    assert.match(message, /cannot be undone/);
-    return true;
-  }), true);
+  assert.equal(
+    confirmDelete({ source: "user" }, (message) => {
+      assert.match(message, /cannot be undone/);
+      return true;
+    }),
+    true,
+  );
 });

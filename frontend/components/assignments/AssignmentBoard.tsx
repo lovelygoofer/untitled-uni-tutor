@@ -33,7 +33,6 @@ type Data = { assignments: Assignment[]; courses: Course[] };
 type Load =
   { state: "loading" | "unavailable" | "error"; message?: string } | { state: "ready"; data: Data };
 
-
 function AssignmentEditor({
   row,
   busy,
@@ -74,10 +73,12 @@ function AssignmentEditor({
             type="datetime-local"
             className={field}
             value={draft.deadline}
-            onChange={(event) => setDraft((previous) => ({
-              ...previous,
-              deadline: event.target.value,
-            }))}
+            onChange={(event) =>
+              setDraft((previous) => ({
+                ...previous,
+                deadline: event.target.value,
+              }))
+            }
           />
         </label>
         <label className="block">
@@ -86,10 +87,12 @@ function AssignmentEditor({
             name="status"
             value={draft.status}
             className={field}
-            onChange={(event) => setDraft((previous) => ({
-              ...previous,
-              status: event.target.value as Status,
-            }))}
+            onChange={(event) =>
+              setDraft((previous) => ({
+                ...previous,
+                status: event.target.value as Status,
+              }))
+            }
           >
             {statuses.map((item) => (
               <option key={item} value={item}>

@@ -8,6 +8,7 @@ import {
   canDelete,
   createPath,
   deadlinePatch,
+  createDeadline,
   deadlineState,
   displayDeadline,
   filterAssignments,
@@ -23,8 +24,15 @@ const field = "block w-full rounded border border-stone-300 bg-white p-2";
 const button = "rounded border border-stone-300 px-3 py-2 disabled:opacity-50";
 const label = (value: string) => value.replaceAll("_", " ");
 
+function initialDeadline(row: Assignment) {
+  const value = displayDeadline(row.personal_deadline);
+  return value.endsWith("Z") ? value.slice(0, 16) : "";
+}
+
 type Data = { assignments: Assignment[]; courses: Course[] };
-type Load = { state: "loading" | "unavailable" | "error"; message?: string } | { state: "ready"; data: Data };
+type Load =
+  | { state: "loading" | "unavailable" | "error"; message?: string }
+  | { state: "ready"; data: Data };
 
 export function AssignmentBoard() {
   const [load, setLoad] = useState<Load>({ state: "loading" });
@@ -50,7 +58,8 @@ export function AssignmentBoard() {
       }
     } catch (error) {
       if (signal?.aborted) return;
-      const unavailable = error instanceof ApiError && (error.status === 404 || error.status === null);
+      const unavailable =
+        error instanceof ApiError && (error.status === 404 || error.status === null);
       setLoad({
         state: unavailable ? "unavailable" : "error",
         message: error instanceof Error ? error.message : "Unable to load coursework.",
@@ -60,8 +69,11 @@ export function AssignmentBoard() {
 
   useEffect(() => {
     const controller = new AbortController();
-    void refresh(controller.signal);
-    return () => controller.abort();
+    const timer = window.setTimeout(() => void refresh(controller.signal), 0);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
   }, [refresh]);
 
   async function mutate(action: () => Promise<unknown>) {
@@ -109,8 +121,8 @@ export function AssignmentBoard() {
   return (
     <div className="space-y-6">
       <p className="text-sm text-stone-600">
-        Personal deadlines are entered and displayed in UTC (24-hour time). Official deadlines
-        are shown exactly as supplied by the course source.
+        Personal deadlines are entered and displayed in UTC (24-hour time). Official deadlines are
+        shown exactly as supplied by the course source.
       </p>
       <p role="status">{notice}</p>
       <fieldset disabled={busy} className="space-y-4">
@@ -130,7 +142,7 @@ export function AssignmentBoard() {
                   title,
                   kind: String(data.get("kind")) as Kind,
                   instructions: String(data.get("instructions")),
-                  ...(deadline ? deadlinePatch(deadline) : {}),
+                  ...createDeadline(deadline),
                 });
                 form.reset();
               });
@@ -154,7 +166,9 @@ export function AssignmentBoard() {
               Type
               <select name="kind" className={field}>
                 {kinds.map((kind) => (
-                  <option key={kind} value={kind}>{label(kind)}</option>
+                  <option key={kind} value={kind}>
+                    {label(kind)}
+                  </option>
                 ))}
               </select>
             </label>
@@ -166,7 +180,9 @@ export function AssignmentBoard() {
               Personal deadline (UTC)
               <input name="deadline" type="datetime-local" className={field} />
             </label>
-            <button className={button} type="submit">Create assignment</button>
+            <button className={button} type="submit">
+              Create assignment
+            </button>
           </form>
         ) : (
           <p>Import a course before creating an assignment.</p>
@@ -180,7 +196,9 @@ export function AssignmentBoard() {
             <select className={field} value={course} onChange={(e) => setCourse(e.target.value)}>
               <option value="">All courses</option>
               {courses.map((item) => (
-                <option key={item.id} value={item.id}>{item.title}</option>
+                <option key={item.id} value={item.id}>
+                  {item.title}
+                </option>
               ))}
             </select>
           </label>
@@ -189,21 +207,36 @@ export function AssignmentBoard() {
             <select className={field} value={status} onChange={(e) => setStatus(e.target.value)}>
               <option value="">All statuses</option>
               {statuses.map((item) => (
-                <option key={item} value={item}>{label(item)}</option>
+                <option key={item} value={item}>
+                  {label(item)}
+                </option>
               ))}
             </select>
           </label>
         </div>
-        <button className={button} disabled={busy} onClick={() => void refresh()}>Refresh</button>
-        {!rows.length && <p role="status">{assignments.length ? "No matching assignments." : "No assignments yet."}</p>}
+        <button className={button} disabled={busy} onClick={() => void refresh()}>
+          Refresh
+        </button>
+        {!rows.length && (
+          <p role="status">{assignments.length ? "No matching assignments." : "No assignments yet."}</p>
+        )}
         <ul className="space-y-3">
           {rows.map((row) => (
             <li key={row.id} className="rounded border border-stone-200 p-4">
               <h3 className="font-semibold">{row.title}</h3>
-              <p>{row.course?.title ?? courses.find((item) => item.id === row.course_id)?.title ?? "Course unavailable"} · {label(row.kind)}</p>
+              <p>
+                {row.course?.title ??
+                  courses.find((item) => item.id === row.course_id)?.title ??
+                  "Course unavailable"}{" "}
+                · {label(row.kind)}
+              </p>
               <p>Official deadline: {row.original_deadline ?? "Not supplied"}</p>
-              <p>Personal deadline: {displayDeadline(row.personal_deadline)} · {deadlineState(row, now)}</p>
-              <p>Status: {label(row.completion_status)} · {row.needs_review ? "Needs review" : "No review flag"}</p>
+              <p>
+                Personal deadline: {displayDeadline(row.personal_deadline)} · {deadlineState(row, now)}
+              </p>
+              <p>
+                Status: {label(row.completion_status)} · {row.needs_review ? "Needs review" : "No review flag"}
+              </p>
               {row.instructions && <p className="whitespace-pre-wrap">{row.instructions}</p>}
               <form
                 key={JSON.stringify([row.personal_deadline, row.completion_status])}
@@ -211,31 +244,52 @@ export function AssignmentBoard() {
                 onSubmit={(event) => {
                   event.preventDefault();
                   const data = new FormData(event.currentTarget);
-                  void mutate(() => apiWrite(assignmentPath(row.id), "PATCH", {
-                    ...deadlinePatch(String(data.get("deadline"))),
-                    completion_status: String(data.get("status")) as Status,
-                  }));
+                  void mutate(() =>
+                    apiWrite(assignmentPath(row.id), "PATCH", {
+                      ...(String(data.get("deadline")) === initialDeadline(row)
+                        ? {}
+                        : deadlinePatch(String(data.get("deadline")))),
+                      completion_status: String(data.get("status")) as Status,
+                    }),
+                  );
                 }}
               >
                 <fieldset disabled={busy} className="space-y-2">
                   <legend>Edit personal schedule</legend>
                   <label className="block">
                     Personal deadline (UTC; blank clears)
-                    <input name="deadline" type="datetime-local" className={field} defaultValue={row.personal_deadline && displayDeadline(row.personal_deadline) !== "Invalid deadline" ? displayDeadline(row.personal_deadline).slice(0, 16) : ""} />
+                    <input
+                      name="deadline"
+                      type="datetime-local"
+                      className={field}
+                      defaultValue={initialDeadline(row)}
+                    />
                   </label>
                   <label className="block">
                     Completion status
                     <select name="status" defaultValue={row.completion_status} className={field}>
-                      {statuses.map((item) => <option key={item} value={item}>{label(item)}</option>)}
+                      {statuses.map((item) => (
+                        <option key={item} value={item}>
+                          {label(item)}
+                        </option>
+                      ))}
                     </select>
                   </label>
-                  <button type="submit" className={button}>Save changes</button>
+                  <button type="submit" className={button}>
+                    Save changes
+                  </button>
                   {canDelete(row) && (
-                    <button type="button" className={button} onClick={() => {
-                      if (window.confirm("Delete this personal assignment?")) {
-                        void mutate(() => apiWrite<void>(assignmentPath(row.id), "DELETE"));
-                      }
-                    }}>Delete personal assignment</button>
+                    <button
+                      type="button"
+                      className={button}
+                      onClick={() => {
+                        if (window.confirm("Delete this personal assignment?")) {
+                          void mutate(() => apiWrite<void>(assignmentPath(row.id), "DELETE"));
+                        }
+                      }}
+                    >
+                      Delete personal assignment
+                    </button>
                   )}
                 </fieldset>
               </form>

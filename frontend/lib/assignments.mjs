@@ -14,8 +14,13 @@ export function displayDeadline(value) {
 
 export function filterAssignments(rows, course, status) {
   return rows
-    .filter((row) => (!course || row.course_id === course) && (!status || row.completion_status === status))
-    .sort((a, b) => (deadlineTime(a.personal_deadline) ?? Infinity) - (deadlineTime(b.personal_deadline) ?? Infinity));
+    .filter(
+      (row) => (!course || row.course_id === course) && (!status || row.completion_status === status),
+    )
+    .sort(
+      (a, b) =>
+        (deadlineTime(a.personal_deadline) ?? Infinity) - (deadlineTime(b.personal_deadline) ?? Infinity),
+    );
 }
 
 export function deadlineState(row, now) {
@@ -30,6 +35,10 @@ export function deadlinePatch(value) {
   const time = deadlineTime(value + "Z");
   if (time === null) throw new Error("Enter a valid UTC deadline.");
   return { personal_deadline: new Date(time).toISOString() };
+}
+
+export function createDeadline(value) {
+  return value ? deadlinePatch(value) : {};
 }
 
 export function assignmentPath(id) {

@@ -5,6 +5,7 @@ import {
   assignmentPath,
   canDelete,
   createPath,
+  createDeadline,
   deadlinePatch,
   deadlineState,
   displayDeadline,
@@ -42,4 +43,12 @@ test("API paths and deletion policy match PR 41", () => {
   assert.equal(createPath("a/b"), "/api/courses/a%2Fb/assignments");
   assert.equal(canDelete({ source: "provider" }), false);
   assert.equal(canDelete({ source: "user" }), true);
+});
+
+test("create omits blank deadline while patch clears it", () => {
+  assert.deepEqual(createDeadline(""), {});
+  assert.deepEqual(createDeadline("2026-12-31T12:00"), {
+    personal_deadline: "2026-12-31T12:00:00.000Z",
+  });
+  assert.deepEqual(deadlinePatch(""), { clear_deadline: true });
 });

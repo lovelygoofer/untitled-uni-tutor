@@ -28,6 +28,7 @@ export function displayDeadline(value: string | null): string;
 export function filterAssignments(rows: Assignment[], course: string, status: string): Assignment[];
 export function deadlineState(row: Assignment, now: number): string;
 export function deadlinePatch(value: string): { clear_deadline: true } | { personal_deadline: string };
+export function createDeadline(value: string): { personal_deadline?: string };
 export function assignmentPath(id: string): string;
 export function createPath(id: string): string;
 export function canDelete(row: Assignment): boolean;

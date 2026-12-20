@@ -452,6 +452,7 @@ class ImportService:
             run.status = "downloading"
             run.finished_at = None
             run.progress = {**run.progress, "phase": "downloading", "done": 0}
+            run.report = {**(run.report or {}), "selection_confirmed": True}
         self.submit("download", run_id)
         return self.get_run(run_id)
 
@@ -587,9 +588,14 @@ class ImportService:
             failed = buckets.get("failed", 0) + buckets.get("unavailable", 0)
             if cancelled:
                 run.status = "cancelled"
+                # The unfinished part of the selection stays selected, so Retry resumes it.
+                remaining = 0
                 for r in resources:
                     if r.download_status in {"selected", "downloading"}:
-                        r.download_status = "skipped"
+                        r.download_status = "selected"
+                        r.download_error = None
+                        remaining += 1
+                report["downloads"]["remaining"] = remaining
             else:
                 run.status = "completed_with_errors" if failed else "completed"
             run.finished_at = utc_now()
@@ -624,7 +630,17 @@ class ImportService:
                 )
             self._cancel.discard(run_id)
             phase = "metadata"
-            if run.course_id is not None and run.report.get("inventory"):
+            report = run.report or {}
+            confirmed = report.get("selection_confirmed") or "downloads" in report
+            if run.course_id is not None and report.get("inventory") and not confirmed:
+                # Cancelled while waiting for a selection: ask for it again rather than
+                # downloading the default selection unconfirmed.
+                run.error = None
+                run.finished_at = None
+                run.status = "awaiting_selection"
+                run.progress = {**run.progress, "phase": "awaiting_selection"}
+                phase = "selection"
+            elif run.course_id is not None and report.get("inventory"):
                 failed = list(
                     session.scalars(
                         select(Resource).where(
@@ -640,11 +656,13 @@ class ImportService:
                     res.download_error = None
                 if failed:
                     phase = "download"
-            run.error = None
-            run.finished_at = None
-            run.status = "downloading" if phase == "download" else "pending"
-            run.progress = {**run.progress, "phase": "queued"}
-        self.submit(phase, run_id)
+            if phase != "selection":
+                run.error = None
+                run.finished_at = None
+                run.status = "downloading" if phase == "download" else "pending"
+                run.progress = {**run.progress, "phase": "queued"}
+        if phase != "selection":
+            self.submit(phase, run_id)
         return self.get_run(run_id)
 
     def mark_interrupted(self) -> int:
@@ -699,6 +717,9 @@ def mark_interrupted(session_factory: sessionmaker[Session]) -> int:
     with session_factory() as session, session.begin():
         runs = list(session.scalars(select(ImportRun).where(ImportRun.status.in_(ACTIVE_STATUSES))))
         for run in runs:
+            if run.status == "downloading":
+                # Downloads only start from a selection the user confirmed.
+                run.report = {**(run.report or {}), "selection_confirmed": True}
             run.status = "interrupted"
             run.error = "The app stopped while this import was running. Retry to resume."
             run.finished_at = utc_now()

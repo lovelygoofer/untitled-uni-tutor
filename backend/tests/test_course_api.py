@@ -183,8 +183,10 @@ def test_refresh_retry_cancel_and_delete(api):
 
     cancelled = api.post(f"/api/imports/{run['id']}/cancel").json()
     assert cancelled["status"] == "cancelled"
+    # Cancelled at the selection step: Retry asks for the selection again.
     retried = api.post(f"/api/imports/{run['id']}/retry").json()
-    assert retried["status"] in {"completed", "completed_with_errors"}
+    assert retried["status"] == "awaiting_selection"
+    api.post(f"/api/imports/{run['id']}/cancel")
 
     course_id = api.get("/api/courses").json()["courses"][0]["id"]
     refresh = api.post(f"/api/courses/{course_id}/refresh")

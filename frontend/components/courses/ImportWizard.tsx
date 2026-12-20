@@ -302,6 +302,13 @@ function ProgressPanel({ run, onChange }: { run: ImportRun; onChange: (r: Import
         </>
       ) : null}
       {run.error ? <ErrorNote message={run.error} /> : null}
+      {run.status === "cancelled" && run.report.downloads?.remaining ? (
+        <p className="mt-3 text-sm text-stone-600">
+          {run.report.downloads.remaining} selected download
+          {run.report.downloads.remaining === 1 ? " was" : "s were"} not started. Retry / resume
+          continues with them.
+        </p>
+      ) : null}
       <ErrorNote message={error} />
       <div className="mt-4 flex gap-2">
         {active ? <Button onClick={() => act(cancelImport)}>Cancel</Button> : null}

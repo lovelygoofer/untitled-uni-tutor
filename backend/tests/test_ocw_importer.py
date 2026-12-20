@@ -481,3 +481,42 @@ def test_solutions_tagged_as_exams_are_paired_not_suggested_as_assignments():
     assert items[4].category == "exam_solution"  # title says solutions
     pairs = {a.title: a.solution_uid for a in pair_assignments(items)}
     assert pairs == {"Exam 1": "exam1sol", "Exam 2": "exam2sol", "Problem Set 1": None}
+
+
+def test_cancelled_downloads_resume_on_retry(fake, factory, tmp_path, sleeps):
+    service = build_service(fake, factory, tmp_path, sleeps)
+    run = start(service)
+    res = resources_by_name(factory)
+    wanted = [res["ps1"].id, res["lec1"].id]
+    first_url = min((res["ps1"], res["lec1"]), key=lambda r: (r.category, r.title)).source_file_url
+
+    def cancel_while_downloading(request):
+        service.cancel(run.id)
+        del fake.overrides[first_url]  # answer normally from now on
+        fake.requests.pop()  # fake.handle records the request again
+        return fake.handle(request)
+
+    fake.overrides[first_url] = cancel_while_downloading
+    run = service.select(run.id, wanted)
+    assert run.status == "cancelled"
+    assert run.report["downloads"]["downloaded"] == 1
+    assert run.report["downloads"]["remaining"] == 1
+    states = {r.download_status for r in resources_by_name(factory).values() if r.id in wanted}
+    assert states == {"downloaded", "selected"}
+
+    run = service.retry(run.id)
+    assert run.status == "completed"
+    res = resources_by_name(factory)
+    assert res["ps1"].download_status == "downloaded"
+    assert res["lec1"].download_status == "downloaded"
+
+
+def test_retry_after_cancelling_the_selection_step_asks_again(fake, factory, tmp_path, sleeps):
+    service = build_service(fake, factory, tmp_path, sleeps)
+    run = start(service)
+    assert run.status == "awaiting_selection"
+    service.cancel(run.id)
+    before = len(fake.requests)
+    run = service.retry(run.id)
+    assert run.status == "awaiting_selection"
+    assert len(fake.requests) == before  # nothing downloaded without a confirmed selection

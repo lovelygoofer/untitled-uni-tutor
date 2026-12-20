@@ -48,7 +48,7 @@ def test_startup_collects_garbage_with_the_grace_period(migrated_database_url, t
     fresh = storage / "tmp" / "fresh.part"
     fresh.write_bytes(b"maybe still being written")
 
-    with TestClient(create_app(settings)) as client:
+    with TestClient(create_app(settings), base_url="http://localhost:8000") as client:
         assert client.get("/api/health").status_code == 200
 
     assert not stale.exists()
@@ -59,7 +59,10 @@ def test_startup_collects_garbage_with_the_grace_period(migrated_database_url, t
 def test_startup_garbage_collection_failure_does_not_block_startup(database_url, tmp_path, caplog):
     # An empty, unmigrated database: the FileStore tables do not exist yet.
     settings = make_settings(database_url, tmp_path / "storage")
-    with caplog.at_level(logging.WARNING), TestClient(create_app(settings)) as client:
+    with (
+        caplog.at_level(logging.WARNING),
+        TestClient(create_app(settings), base_url="http://localhost:8000") as client,
+    ):
         assert client.get("/api/health").json()["status"] == "degraded"
     assert "Startup storage cleanup failed" in caplog.text
 
@@ -107,7 +110,7 @@ def test_startup_sweeps_old_parser_workspaces(migrated_database_url, tmp_path):
     fresh = tmp_path / "work" / "parse" / "running-job"
     fresh.mkdir()
 
-    with TestClient(create_app(settings)):
+    with TestClient(create_app(settings), base_url="http://localhost:8000"):
         pass
 
     assert not old.exists()

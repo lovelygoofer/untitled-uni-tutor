@@ -13,6 +13,7 @@ matter which directory you start it from.
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -70,6 +71,29 @@ class Settings(BaseSettings):
     html_max_elements: int = Field(default=200_000, gt=0, le=10_000_000)
     html_max_depth: int = Field(default=512, gt=0, le=10_000)
     text_max_line_chars: int = Field(default=100_000, gt=0, le=10_000_000)
+
+    bind_host: Literal["127.0.0.1", "::1"] = "127.0.0.1"
+    bind_port: int = Field(default=8000, ge=1, le=65535)
+
+    @field_validator("cors_origins")
+    @classmethod
+    def _local_origins(cls, value: str) -> str:
+        for origin in (part.strip() for part in value.split(",") if part.strip()):
+            try:
+                parsed = urlsplit(origin)
+                port = parsed.port
+                host = parsed.hostname
+                authority = f"[{host}]" if host == "::1" else host
+                expected = f"http://{authority}" + (f":{port}" if port is not None else "")
+                if (
+                    host not in {"localhost", "127.0.0.1", "::1"}
+                    or origin != expected
+                    or port == 0
+                ):
+                    raise ValueError("not a canonical local origin")
+            except ValueError as exc:
+                raise ValueError("APP_CORS_ORIGINS requires explicit local HTTP origins") from exc
+        return value
 
     # Comma-separated list of browser origins allowed to call the API.
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"

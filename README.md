@@ -21,6 +21,7 @@ A local-first academic management platform for individually importing MIT OpenCo
 - [Roadmap](docs/ROADMAP.md)
 - [Agent instructions](AGENTS.md)
 - [Decision log](docs/DECISIONS.md)
+- [MIT OCW licensing and content-handling guide](docs/OCW-LICENSING.md)
 - [HTTP API](docs/API.md)
 - [Initial database schema](database/schema.sql) (logical reference; the real schema is managed by Alembic migrations in `backend/alembic/`)
 

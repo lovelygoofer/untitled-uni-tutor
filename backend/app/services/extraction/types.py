@@ -34,7 +34,7 @@ W_LINE_TRUNCATED = "line_truncated"
 W_TIMEOUT = "timeout"
 W_WORKER_CRASHED = "worker_crashed"
 W_NO_TEXT_LAYER = "no_text_layer"
-W_INTAKE_REFUSED = "intake_refused"
+W_MEMORY_LIMIT_UNAVAILABLE = "memory_limit_unavailable"
 
 BlockType = Literal[
     "heading", "paragraph", "list_item", "table", "code", "equation", "cue", "image", "page_break"

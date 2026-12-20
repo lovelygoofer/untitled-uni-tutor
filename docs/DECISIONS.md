@@ -155,6 +155,27 @@ Specific default models remain open; they live in configuration, not code.
 - **FS5 — accepted.** Size limits are validated `APP_*` settings: `APP_UPLOAD_MAX_BYTES` (default 50 MiB) and `APP_COURSE_RESOURCE_MAX_BYTES` (default 200 MiB). Callers pass the applicable one as `max_bytes`.
 - **FS6 — accepted.** Filename metadata containing NUL or longer than 1024 characters is refused; filenames are never used as paths.
 
+## D-023 — Tier-1 extraction implementation choices (issue #30)
+**Accepted** (owner approval of E1–E10 for PR #36, 2026-12-20, with a clarification on E9). This adds to D-014; it changes no earlier decision. Details in `docs/EXTRACTION.md` and `docs/specs/file-ingestion.md`.
+- **E1 — accepted.** Issue #30 / PR #36 extracts PDF, DOCX and importer HTML. Plain text, Markdown, source code and WebVTT/SRT captions stay in the follow-up issue #37 / PR #38; until then they are detected at ingest and reported `unsupported`. F10 (what Tier 1 contains) is unchanged.
+- **E2 — accepted.** `extractions.metadata_json` holds document metadata reported by the parser. The DOCX author is never collected.
+- **E3 — accepted.** `extractions.fingerprint` is a SHA-256 of the parser name and version, the method and every relevant setting and limit. A call that is not forced reuses the latest extraction with the same fingerprint unless it `failed`; failed results are retried. `force=True` always creates a new record.
+- **E4 — accepted.** Extractions and their blocks are deleted with their stored file (`ON DELETE CASCADE`), including corrections that reference an earlier extraction of the same file. Academic records that reference extractions use restrictive deletion (`RESTRICT`), as in §4.2 and F8.
+- **E5 — accepted.** Warning codes added: `no_text_layer`, `macro_enabled`, `unrecognized_format`, `unsupported_format`, `timeout`, `worker_crashed`.
+- **E6 — accepted.** `APP_WORK_DIR` (default `./data/tmp`; parser jobs under `parse/<job>/`) and the validated extraction limits with the defaults listed in `docs/EXTRACTION.md`.
+- **E7 — accepted.** An internal `FileStore.local_path(file_id)`, with the same integrity checks as `open`, gives the parser worker a file path. It is never exposed through an API.
+- **E8 — accepted.** Content sniffing uses `filetype` plus format-specific validation for formats it cannot tell apart.
+- **E9 — accepted with a clarification.**
+  - Linux uses `RLIMIT_AS`. Windows uses a Job Object with a per-process committed-memory limit.
+  - macOS enforces no memory limit and is documented as unsupported for this target.
+  - On Linux and Windows, if the configured memory limit cannot be applied, the extraction fails safely without parsing: status `failed`, warning `memory_limit_unavailable`.
+  - Timeouts and file-size limits are not treated as equivalent to memory protection.
+  - Process separation remains not a sandbox (F7).
+- **E10 — accepted.**
+  - Keep lxml. The finding that its wheels statically bundle GNU libiconv (LGPL-2.1) stays documented.
+  - The repeatable dependency and bundled-binary audit (`backend/scripts/audit_dependencies.py`, run in CI) stays.
+  - A separate licence compliance review is required before distributing a bundled application.
+
 ## Open decisions
 - Specific default AI models (configured, not coded; D-016).
 - Detailed CSV schemas and JSON backup format (D-008); local backup/restore is prioritized (D-020, C5).

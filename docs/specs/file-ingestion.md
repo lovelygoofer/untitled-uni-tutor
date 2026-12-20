@@ -45,7 +45,7 @@ The file itself lives in a content-addressed store: `data/storage/blobs/<sha256[
 > This replaces the per-resource folder layout proposed in the first revision of the importer spec (#5, section 6). If both specs are approved, the importer writes through this store. The difference matters only for implementation order, not for importer behavior.
 
 **`extractions`**: one row per extraction attempt. Reprocessing never removes earlier rows; they are removed only when the file itself is purged (§4.2).
-`id`, `file_id`, `parser` (e.g. `pdf-native`, `vtt`, `ocr-rapidocr`, `manual`), `parser_version`, `method` (`native`/`ocr`/`vision`/`manual`), `status`, `page_count`, `pages_with_text`, `char_count`, `completeness` (see §6), `recognition_confidence_raw` and `recognition_confidence_source` (see §6), `warnings_json`, `settings_json` (e.g. OCR language, engine options), `external_processing_json` (provider, model and a record of consent, when anything left the machine), `based_on_extraction_id` (for manual corrections), `created_at`, `finished_at`.
+`id`, `file_id`, `parser` (e.g. `pdf-native`, `vtt`, `ocr-rapidocr`, `manual`), `parser_version`, `method` (`native`/`ocr`/`vision`/`manual`), `status`, `page_count`, `pages_with_text`, `char_count`, `completeness` (see §6), `recognition_confidence_raw` and `recognition_confidence_source` (see §6), `warnings_json`, `settings_json` (e.g. OCR language, engine options), `external_processing_json` (provider, model and a record of consent, when anything left the machine), `metadata_json` (document metadata reported by the parser; never the DOCX author; D-023 E2), `fingerprint` (SHA-256 of parser name and version, method and limits, used to reuse identical work; D-023 E3), `based_on_extraction_id` (for manual corrections), `created_at`, `finished_at`. `file_id` and `based_on_extraction_id` cascade on delete, so purging a file removes all its extractions, corrections and blocks (D-023 E4).
 
 `status` is one of:
 - `succeeded`: text was extracted with no material warnings;
@@ -69,7 +69,15 @@ Each problem has its own warning code, so the UI and tests can tell cases apart 
 | Some pages or sections unreadable | `partial` | `unreadable_section` with the location |
 | Output over the extraction limit | `partial` | `output_truncated` |
 | Over a size, page or complexity limit before parsing | `rejected` | `limit_exceeded` with the limit name |
-| Format known but no parser yet | `unsupported` | — |
+| Format known but no parser yet | `unsupported` | `unsupported_format` |
+| Content not recognized as any format | `rejected` | `unrecognized_format` |
+| Macro-enabled document (`.docm`, `vbaProject.bin`) | `rejected` | `macro_enabled` |
+| PDF page without a text layer | `partial`, or `needs_ocr` if no page has text | `no_text_layer` |
+| Parser exceeded its time limit | `failed` | `timeout` |
+| Parser process died or ran out of memory | `failed` | `worker_crashed` |
+| Required parser memory limit could not be applied (Linux, Windows) | `failed` | `memory_limit_unavailable` (nothing is parsed) |
+
+The codes from `unsupported_format` down were added by D-023: E5 approved six of them, and `memory_limit_unavailable` implements the E9 clarification.
 
 **`extraction_blocks`**: the normalized content (open question 3).
 `id`, `extraction_id`, `sequence`, `block_type`, `text`, `location_json`, `confidence` (nullable), `attrs_json`.
@@ -247,8 +255,12 @@ class Parser(Protocol):
   - **Least data:** the worker gets a read-only path to one blob and returns blocks to the parent through the process pipe. It never receives database access, API keys or settings beyond its limits.
   - **Restricted working directory:** each job runs in a fresh temporary directory under `data/tmp/parse/<job_id>/`, deleted when the job ends, whether it succeeds, fails or times out (and swept at startup).
   - **No network, best effort:** before parsing, the worker replaces Python's socket creation with a function that raises an error. This stops accidental network use by Python code, but native code inside a library could bypass it. None of the chosen parsers use the network.
-  - **Limits:** time, page, pixel and size limits as above. Memory is not capped on Windows (no portable mechanism); the page and pixel limits are the practical bound there. On Linux and macOS an address-space limit (`RLIMIT_AS`, default 2 GB) is also set.
-- **Resource limits:** at most 1,000 PDF pages per file, 200 pages sent to OCR per run, and the image pixel cap above. Memory limits are not enforced on Windows, so the page and pixel caps are the real protection there.
+  - **Limits:** time, page, pixel and size limits as above, plus a memory limit (default 2 GB, `APP_EXTRACTION_MEMORY_LIMIT_MB`; D-023 E9):
+    - **Linux:** an address-space limit, `RLIMIT_AS`.
+    - **Windows:** a Job Object with a per-process committed-memory limit.
+    - On both, the limit is required. If it cannot be applied, the worker parses nothing and the extraction is `failed` with `memory_limit_unavailable`. Time and size limits are not treated as a substitute for memory protection.
+    - **macOS:** no memory limit is enforced, and macOS is unsupported for this target.
+- **Resource limits:** at most 1,000 PDF pages per file, 200 pages sent to OCR per run, the image pixel cap above, and the memory limit on Linux and Windows (D-023 E9).
 - **Jobs:** extraction jobs use the same in-process job worker as the importer (#5, decision D3), with job state in SQLite. Imports queue extraction for downloaded resources automatically. A submission's extraction starts as soon as it is uploaded.
 - **No content in logs:** logs include file IDs, sizes, types and errors, never document text.
 - **Patched dependencies:** pinned versions, plus `pip-audit` in the development checks.
@@ -286,20 +298,26 @@ Answered by the owner on PR #26 and recorded as D-014 in `docs/DECISIONS.md`.
 | F9 | Active extraction | The rule in §4.3. A worse reprocessing result never replaces a successful one. | **Accepted.** |
 | F10 | Tier-1 formats for Phase 0 (prompted by issue #30) | Tier 1 = the union of F1 and issue #30: PDF, DOCX, HTML course pages from the importer, TXT/Markdown, captions and code. HTML uploads and submissions stay refused. | **Accepted** (owner, 2026-12-18). |
 
-**Implementation notes for #30 (pending owner answers to E1–E10 in `OPEN_QUESTIONS.md`; they add detail and do not change any decision):** `docs/EXTRACTION.md` describes what was built. Points where the code goes beyond the text above:
-- `extractions` has two extra columns: `metadata_json` (document metadata reported by the parser) and `fingerprint` (SHA-256 of parser, version and settings, used to reuse identical work unless reprocessing is forced).
-- `extractions.file_id` uses `ON DELETE CASCADE`, so purging a file removes its extractions and blocks as §4.2 says. Academic records that point at extractions will use `RESTRICT`.
-- Warning codes added to the table in §4: `no_text_layer`, `macro_enabled`, `unrecognized_format`, `unsupported_format`, `timeout`, `worker_crashed`.
-- Parser job folders live under `APP_WORK_DIR` (default `data/tmp`, so `data/tmp/parse/<job>/` as in §8).
-- Content sniffing uses `filetype` plus the specific checks of §5. A password-protected Office file is detected as kind `docx` with MIME `application/x-encrypted-ooxml` and reported as `encrypted`.
-- Identical work is reused by fingerprint unless forced; `failed` results are retried (E3). `FileStore.local_path` gives the worker a path, internal only (E7).
-- §8's memory limit is `RLIMIT_AS` on Linux and a Job Object memory limit on Windows; macOS has none (E9).
+**Implementation decisions for #30**, approved by the owner on 2026-12-20 and recorded as D-023 in `docs/DECISIONS.md`. They add detail to the decisions above and change none of them. What was built is described in `docs/EXTRACTION.md`.
+
+| # | Decision | Recommendation | Owner decision |
+|---|---|---|---|
+| E1 | Scope of #30 | PDF, DOCX and importer HTML. Text, Markdown, code and captions follow in #37 / PR #38, and are `unsupported` until then. | **Accepted.** |
+| E2 | Document metadata | `extractions.metadata_json` for parser-reported metadata; never the DOCX author. | **Accepted.** |
+| E3 | Reusing identical work | `extractions.fingerprint`: a SHA-256 of parser name and version, method and limits. Reuse the latest matching non-`failed` extraction unless forced. Failed results are retried; `force=True` creates a new record. | **Accepted.** |
+| E4 | Deleting derivatives | Extractions and blocks cascade with their stored file. Academic records referencing extractions use `RESTRICT`. | **Accepted.** |
+| E5 | Warning codes | `no_text_layer`, `macro_enabled`, `unrecognized_format`, `unsupported_format`, `timeout`, `worker_crashed` (table in §4). | **Accepted.** |
+| E6 | Settings | `APP_WORK_DIR` (default `./data/tmp`; jobs in `parse/<job>/`) and the validated limits and defaults in `docs/EXTRACTION.md`. | **Accepted.** |
+| E7 | Parser file access | Internal `FileStore.local_path(file_id)` with integrity checks; never exposed through an API. | **Accepted.** |
+| E8 | Content sniffing | `filetype` plus the format checks of §5. An encrypted Office file is kind `docx`, MIME `application/x-encrypted-ooxml`, reported `encrypted`. | **Accepted.** |
+| E9 | Worker memory limit | `RLIMIT_AS` on Linux, a Job Object memory limit on Windows, none on macOS. If the limit can't be set, keep parsing. | **Accepted with a change:** on Linux and Windows, fail safely (`memory_limit_unavailable`) instead of parsing without the limit. macOS is unsupported for this target (§8). |
+| E10 | lxml / GNU libiconv (LGPL-2.1) | Keep lxml, document the finding, and run the repeatable audit in CI. | **Accepted.** A separate compliance review is required before distributing a bundled application. |
 
 **Implementation notes for #37 (pending owner answers to T1–T2 in `OPEN_QUESTIONS.md`):**
 - `Parser.parse` takes a `hints` argument next to `limits` and `ocr`: plain / Markdown / code, and the language for code. It is chosen from the file's name, the only signal, since the bytes can't tell these formats apart. It is part of the extraction fingerprint.
 - Text lines longer than `APP_TEXT_MAX_LINE_CHARS` (default 100,000) are cut, with the warning `line_truncated` (status `partial`).
 
-`ARCHITECTURE.md` now lists pypdfium2 (F2). Implementation order (first in the overall order, per D-021): `FileStore`, `stored_files`, `file_references` and intake (issue #29) → tier-1 parsers and blocks: PDF, DOCX, HTML, text, code, captions (issue #30) → extraction jobs and API → file view in the UI → FTS search → OCR adapter.
+`ARCHITECTURE.md` now lists pypdfium2 (F2). Implementation order (first in the overall order, per D-021): `FileStore`, `stored_files`, `file_references` and intake (issue #29) → tier-1 parsers and blocks: PDF, DOCX, HTML (issue #30), then text, Markdown, code and captions (issue #37) → extraction jobs and API → file view in the UI → FTS search → OCR adapter.
 
 ## 12. Testing
 Fixtures are generated in the tests; no copyrighted course files are committed:

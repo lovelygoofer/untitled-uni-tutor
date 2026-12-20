@@ -153,6 +153,10 @@ class ExtractionService:
         *,
         isolation: Isolation = "process",
     ) -> None:
+        """``isolation="inline"`` parses in the calling process with none of the worker's
+        protections (memory limit, timeout, network block). It exists for tests only; the
+        app always uses the default ``"process"``.
+        """
         self._store = file_store
         self._session_factory = session_factory
         self._settings = settings

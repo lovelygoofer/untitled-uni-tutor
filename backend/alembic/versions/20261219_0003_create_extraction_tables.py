@@ -48,7 +48,7 @@ def upgrade() -> None:
             ["based_on_extraction_id"],
             ["extractions.id"],
             name=op.f("fk_extractions_based_on_extraction_id_extractions"),
-            ondelete="RESTRICT",
+            ondelete="CASCADE",
         ),
         sa.ForeignKeyConstraint(
             ["file_id"],

@@ -112,6 +112,16 @@ Open http://localhost:3000. The **System status** panel on the dashboard shows w
 ### macOS / Linux
 Same steps, with `python3 -m venv .venv`, `source .venv/bin/activate` and `cp` instead of `Copy-Item`.
 
+## Using the app
+
+1. Start the backend and the frontend as above, then open http://localhost:3000.
+2. **Courses → Import a course.** Search by course number (`18.01`), title words or an `ocw.mit.edu/courses/...` URL. Pick an edition and confirm it; nothing is downloaded before you confirm.
+3. When reading finishes, review the inventory: each resource shows its type, license, availability and the proposed action. Openly licensed files are downloaded into `data/`; restricted, unknown and unavailable ones, and videos, are kept as links. Change the selection and start the downloads; the report lists what was downloaded, linked, skipped or failed, and **Retry** fetches only the failures.
+4. Open the course: the **Syllabus** tab tracks completion and planned dates, **Assignments** lets you set your own deadlines (OCW publishes none), reveal solutions and submit work (file uploads or a typed answer; text is extracted from PDF, Word and other supported files), and **Resources** opens the downloaded files.
+5. **Refresh** re-reads a course from OCW and keeps your progress; **Remove** deletes the course and the files only it used.
+
+Imports need internet access to `ocw.mit.edu`; requests are limited to one per second and follow its robots.txt.
+
 ## Where your data lives
 
 By default the database and stored files are in `data/` inside your checkout (`data/app.db` and `data/storage/`). They are set by `APP_DATABASE_URL` and `APP_STORAGE_DIR` in `.env`; relative paths are resolved from the repository root.

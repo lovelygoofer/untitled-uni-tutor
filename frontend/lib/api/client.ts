@@ -1,7 +1,7 @@
 /**
  * Central HTTP client for the FastAPI backend.
  *
- * All requests go through `apiGet` (and future helpers like `apiPost`) so that
+ * All requests go through `apiGet`, `apiPost`, `apiPatch` and `apiDelete` so that
  * URLs, timeouts and error handling are consistent. Failures are thrown as
  * `ApiError`, never swallowed.
  */
@@ -63,14 +63,39 @@ interface RequestOptions {
   timeoutMs?: number;
 }
 
-export async function apiGet<T>(path: string, options: RequestOptions = {}): Promise<T> {
+type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
+
+/**
+ * Header the backend requires on every state-changing request (local API
+ * hardening, U5). A cross-site form cannot set it, so it blocks CSRF.
+ */
+const CSRF_HEADERS = { "X-Requested-With": "untitled-uni-tutor" };
+
+async function request<T>(
+  method: Method,
+  path: string,
+  body: unknown,
+  options: RequestOptions,
+): Promise<T> {
   const url = apiUrl(path);
   const timeout = AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (method !== "GET") {
+    Object.assign(headers, CSRF_HEADERS);
+  }
+  if (body !== undefined) {
+    headers["Content-Type"] = "application/json";
+  }
 
   let response: Response;
   try {
-    response = await fetch(url, { headers: { Accept: "application/json" }, signal });
+    response = await fetch(url, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal,
+    });
   } catch (error) {
     // The caller cancelled the request: let them handle it.
     if (options.signal?.aborted) {
@@ -89,9 +114,13 @@ export async function apiGet<T>(path: string, options: RequestOptions = {}): Pro
     });
   }
 
-  let body: unknown;
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  let parsed: unknown;
   try {
-    body = await response.json();
+    parsed = await response.json();
   } catch {
     throw new ApiError(`The backend returned an unreadable response (HTTP ${response.status}).`, {
       status: response.status,
@@ -100,19 +129,81 @@ export async function apiGet<T>(path: string, options: RequestOptions = {}): Pro
   }
 
   if (!response.ok) {
-    if (isBackendErrorBody(body)) {
-      throw new ApiError(body.error.message, {
+    if (isBackendErrorBody(parsed)) {
+      throw new ApiError(parsed.error.message, {
         status: response.status,
-        code: body.error.code,
-        details: body.error.details,
+        code: parsed.error.code,
+        details: parsed.error.details,
       });
     }
     throw new ApiError(`The backend returned HTTP ${response.status}.`, {
       status: response.status,
       code: "invalid_response",
-      details: body,
+      details: parsed,
     });
   }
 
-  return body as T;
+  return parsed as T;
+}
+
+export function apiGet<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  return request<T>("GET", path, undefined, options);
+}
+
+export function apiPost<T>(path: string, body?: unknown, options: RequestOptions = {}): Promise<T> {
+  return request<T>("POST", path, body, options);
+}
+
+export function apiPatch<T>(path: string, body: unknown, options: RequestOptions = {}): Promise<T> {
+  return request<T>("PATCH", path, body, options);
+}
+
+export function apiDelete(path: string, options: RequestOptions = {}): Promise<void> {
+  return request<void>("DELETE", path, undefined, options);
+}
+
+/** Upload one file as the raw request body (the only non-JSON request the backend takes). */
+export async function apiUpload<T>(path: string, file: File): Promise<T> {
+  const timeout = AbortSignal.timeout(120_000);
+  let response: Response;
+  try {
+    response = await fetch(apiUrl(path), {
+      method: "POST",
+      headers: {
+        ...CSRF_HEADERS,
+        Accept: "application/json",
+        "Content-Type": "application/octet-stream",
+        ...(file.type ? { "X-File-Type": file.type } : {}),
+      },
+      body: file,
+      signal: timeout,
+    });
+  } catch {
+    throw new ApiError(`Could not upload to ${API_BASE_URL}.`, {
+      status: null,
+      code: "network_error",
+    });
+  }
+  const parsed: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    if (isBackendErrorBody(parsed)) {
+      throw new ApiError(parsed.error.message, {
+        status: response.status,
+        code: parsed.error.code,
+        details: parsed.error.details,
+      });
+    }
+    throw new ApiError(`Upload failed (HTTP ${response.status}).`, {
+      status: response.status,
+      code: "invalid_response",
+    });
+  }
+  return parsed as T;
+}
+
+/** A readable message for any error thrown by the helpers above. */
+export function errorMessage(error: unknown): string {
+  if (error instanceof ApiError) return error.message;
+  if (error instanceof Error) return error.message;
+  return "Something went wrong.";
 }

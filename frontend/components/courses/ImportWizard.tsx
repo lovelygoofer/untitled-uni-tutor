@@ -772,15 +772,17 @@ export function ImportWizard() {
   async function action(fn: (id: string) => Promise<ImportRun>, id: string) {
     if (actionLock.current.isLocked()) return;
     pollTracker.current.invalidate();
+    // Navigation to another run invalidates any result from this in-flight action.
+    const token = restoreTracker.current.begin();
     setActionBusy(true);
     setActionError(null);
     try {
       await actionLock.current.run(async () => {
         try {
           const result = await fn(id);
-          showRun(result);
+          if (restoreTracker.current.isCurrent(token)) showRun(result);
         } catch (error) {
-          setActionError(errorMessage(error));
+          if (restoreTracker.current.isCurrent(token)) setActionError(errorMessage(error));
         }
       });
     } finally {

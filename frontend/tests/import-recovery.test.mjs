@@ -86,3 +86,16 @@ test("poll failure remains visible and a successful poll clears it", () => {
   assert.equal(connection.recover(), null);
   assert.equal(connection.message(), null);
 });
+
+test("navigation invalidates an in-flight mutation result", async () => {
+  const tracker = createRequestTracker();
+  let finish;
+  const deferred = new Promise((resolve) => {
+    finish = resolve;
+  });
+  const token = tracker.begin();
+  const apply = deferred.then(() => tracker.isCurrent(token));
+  tracker.invalidate();
+  finish();
+  assert.equal(await apply, false);
+});

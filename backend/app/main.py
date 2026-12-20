@@ -1,6 +1,6 @@
 """FastAPI application entry point.
 
-Run from the ``backend`` folder with:  uvicorn app.main:app --reload
+Run from the ``backend`` folder with:  python -m app.serve --reload
 """
 
 from collections.abc import AsyncIterator
@@ -13,6 +13,7 @@ from starlette.concurrency import run_in_threadpool
 from app.api.router import api_router
 from app.core.config import APP_NAME, APP_VERSION, Settings, get_settings
 from app.core.errors import register_exception_handlers
+from app.core.local_security import LocalSecurityMiddleware
 from app.services.files.startup import (
     collect_garbage_at_startup,
     sweep_parse_workspaces_at_startup,
@@ -24,6 +25,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        if settings.env == "production":
+            raise RuntimeError("Production mode requires an approved authenticated design.")
         # Recover from interrupted file writes/deletes before serving (FileStore GC).
         await run_in_threadpool(collect_garbage_at_startup, settings)
         await run_in_threadpool(sweep_parse_workspaces_at_startup, settings)
@@ -41,9 +44,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Accept", "Content-Type", "X-Requested-With"],
     )
+    app.add_middleware(LocalSecurityMiddleware, settings=settings)
     register_exception_handlers(app)
     app.include_router(api_router)
     return app

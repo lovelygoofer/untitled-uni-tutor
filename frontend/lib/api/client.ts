@@ -63,14 +63,44 @@ interface RequestOptions {
   timeoutMs?: number;
 }
 
-export async function apiGet<T>(path: string, options: RequestOptions = {}): Promise<T> {
+export function apiGet<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  return apiRequest<T>(path, "GET", undefined, options);
+}
+
+export function apiWrite<T>(
+  path: string,
+  method: "POST" | "PUT" | "PATCH" | "DELETE",
+  body: unknown = null,
+  options: RequestOptions = {},
+): Promise<T> {
+  return apiRequest<T>(path, method, body, options);
+}
+
+async function apiRequest<T>(
+  path: string,
+  method: string,
+  body: unknown,
+  options: RequestOptions,
+): Promise<T> {
   const url = apiUrl(path);
   const timeout = AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
 
   let response: Response;
   try {
-    response = await fetch(url, { headers: { Accept: "application/json" }, signal });
+    response = await fetch(url, {
+      method,
+      headers:
+        method === "GET"
+          ? { Accept: "application/json" }
+          : {
+              Accept: "application/json",
+              "Content-Type": "application/json",
+              "X-Requested-With": "untitled-uni-tutor",
+            },
+      body: method === "GET" ? undefined : JSON.stringify(body),
+      signal,
+    });
   } catch (error) {
     // The caller cancelled the request: let them handle it.
     if (options.signal?.aborted) {
@@ -89,9 +119,9 @@ export async function apiGet<T>(path: string, options: RequestOptions = {}): Pro
     });
   }
 
-  let body: unknown;
+  let responseBody: unknown;
   try {
-    body = await response.json();
+    responseBody = await response.json();
   } catch {
     throw new ApiError(`The backend returned an unreadable response (HTTP ${response.status}).`, {
       status: response.status,
@@ -100,19 +130,19 @@ export async function apiGet<T>(path: string, options: RequestOptions = {}): Pro
   }
 
   if (!response.ok) {
-    if (isBackendErrorBody(body)) {
-      throw new ApiError(body.error.message, {
+    if (isBackendErrorBody(responseBody)) {
+      throw new ApiError(responseBody.error.message, {
         status: response.status,
-        code: body.error.code,
-        details: body.error.details,
+        code: responseBody.error.code,
+        details: responseBody.error.details,
       });
     }
     throw new ApiError(`The backend returned HTTP ${response.status}.`, {
       status: response.status,
       code: "invalid_response",
-      details: body,
+      details: responseBody,
     });
   }
 
-  return body as T;
+  return responseBody as T;
 }

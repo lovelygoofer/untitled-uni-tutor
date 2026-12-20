@@ -64,7 +64,7 @@ def build_client(engine: Engine) -> Iterator[TestClient]:
 
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_settings] = lambda: settings
-    with TestClient(app, raise_server_exceptions=False) as client:
+    with TestClient(app, base_url="http://localhost:8000", raise_server_exceptions=False) as client:
         yield client
     engine.dispose()
 

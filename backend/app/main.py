@@ -19,6 +19,7 @@ from app.services.files.startup import (
     collect_garbage_at_startup,
     sweep_parse_workspaces_at_startup,
 )
+from app.services.imports.worker import mark_interrupted_at_startup
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -29,6 +30,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Recover from interrupted file writes/deletes before serving (FileStore GC).
         await run_in_threadpool(collect_garbage_at_startup, settings)
         await run_in_threadpool(sweep_parse_workspaces_at_startup, settings)
+        await run_in_threadpool(mark_interrupted_at_startup, settings)
         yield
 
     app = FastAPI(

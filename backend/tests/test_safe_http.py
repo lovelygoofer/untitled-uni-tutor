@@ -328,3 +328,33 @@ def test_robots_not_found_allows_the_page():
 
     fetcher, _ = fetcher_for(handler)
     assert fetcher.get("https://ocw.mit.edu/courses/x/", max_bytes=100).content == b"ok"
+
+
+@pytest.mark.parametrize("name", ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"])
+def test_a_configured_proxy_is_refused_before_any_connection(monkeypatch, name):
+    import socket
+
+    for var in ("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv(name, "http://proxy.example:3128")
+
+    def no_network(*args, **kwargs):
+        raise AssertionError("no connection or lookup may happen with a proxy configured")
+
+    monkeypatch.setattr(socket, "getaddrinfo", no_network)
+    monkeypatch.setattr(socket, "create_connection", no_network)
+    monkeypatch.setattr(socket.socket, "connect", no_network)
+
+    fetcher = SafeFetcher(FetcherConfig(), sleep=lambda s: None)
+    with pytest.raises(FetchError) as err:
+        fetcher.get("https://ocw.mit.edu/courses/x/", max_bytes=100)
+    assert err.value.code == "proxy_not_supported"
+    assert "proxy" in err.value.message.lower()
+
+
+def test_without_a_proxy_the_pinning_transport_is_used(monkeypatch):
+    from app.services.net.safe_http import default_transport
+
+    for var in ("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"):
+        monkeypatch.delenv(var, raising=False)
+    assert isinstance(default_transport(), PublicOnlyTransport)

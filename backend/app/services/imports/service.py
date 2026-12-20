@@ -86,6 +86,16 @@ def _hash(value: Any) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()
 
 
+def _unreachable(exc: FetchError) -> ImportError_:
+    if exc.code == "proxy_not_supported":
+        return ImportError_(exc.message, code="proxy_not_supported", status_code=503)
+    return ImportError_(
+        f"OpenCourseWare could not be reached ({exc.code}).",
+        code="provider_unavailable",
+        status_code=502,
+    )
+
+
 class ImportService:
     def __init__(
         self,
@@ -115,11 +125,7 @@ class ImportService:
         except CourseNotFound as exc:
             raise ImportError_(exc.message, code="course_not_found", status_code=404) from exc
         except FetchError as exc:
-            raise ImportError_(
-                f"OpenCourseWare could not be reached ({exc.code}).",
-                code="provider_unavailable",
-                status_code=502,
-            ) from exc
+            raise _unreachable(exc) from exc
 
     # ------------------------------------------------------------------ start
 
@@ -145,11 +151,7 @@ class ImportService:
         except CourseNotFound as exc:
             raise ImportError_(exc.message, code="course_not_found", status_code=404) from exc
         except FetchError as exc:
-            raise ImportError_(
-                f"OpenCourseWare could not be reached ({exc.code}).",
-                code="provider_unavailable",
-                status_code=502,
-            ) from exc
+            raise _unreachable(exc) from exc
         if candidate.provider_course_uid != provider_course_uid:
             raise ImportError_(
                 "The edition at this URL is not the one you confirmed; search again.",

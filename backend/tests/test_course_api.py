@@ -206,3 +206,19 @@ def test_errors_use_the_standard_shape(api):
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "invalid_source"
     assert api.get("/api/imports/nope").json()["error"]["code"] == "not_found"
+
+
+def test_search_explains_that_proxies_are_not_supported(api, monkeypatch):
+    from app.services.imports.worker import get_import_service
+    from app.services.net.safe_http import PROXY_MESSAGE, FetchError
+
+    service = api.app.dependency_overrides[get_import_service]()
+
+    def refuse(query):
+        raise FetchError("proxy_not_supported", PROXY_MESSAGE, url="https://ocw.mit.edu/")
+
+    monkeypatch.setattr(service.discovery, "search", refuse)
+    response = api.get("/api/providers/ocw/search", params={"q": "18.01"})
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "proxy_not_supported"
+    assert "proxy" in response.json()["error"]["message"].lower()

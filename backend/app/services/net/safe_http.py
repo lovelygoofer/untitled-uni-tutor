@@ -5,11 +5,11 @@ Everything the importer downloads goes through :class:`SafeFetcher`, which enfor
 * **URL policy** (§7.1): https only (http is upgraded), an exact host allowlist, no
   user-info, no non-default ports. Redirects are followed by hand, at most five hops,
   and every hop is checked again.
-* **Public addresses only**: without a proxy, every address a host resolves to must
-  be public, and the connection is made to the address that was checked, so DNS
-  cannot swap in a private address between check and connect. When a proxy is
-  configured (``HTTPS_PROXY``), the proxy resolves names and the allowlist is the
-  protection that remains.
+* **Public addresses only**: every address a host resolves to must be public, and the
+  connection is made to the address that was checked, so DNS cannot swap in a private
+  address between check and connect. Proxies are not supported: when ``HTTPS_PROXY``
+  or ``ALL_PROXY`` is set, every request fails with ``proxy_not_supported`` before
+  any connection is made (a proxy would resolve names itself, bypassing the check).
 * **Politeness** (§7): robots.txt is fetched per host, cached for 24 hours and obeyed;
   at most one request per ``import_request_interval_seconds`` to a host, one at a time.
 * **Limits** (D6): connect/read timeout, total time per file, a byte cap on every
@@ -55,7 +55,8 @@ class FetchError(Exception):
     """A request the policy refused or the server could not satisfy.
 
     ``code`` is stable and shown to the user: ``url_not_allowed``,
-    ``robots_disallowed``, ``robots_unreachable``, ``private_address``, ``too_many_redirects``,
+    ``robots_disallowed``, ``robots_unreachable``, ``proxy_not_supported``,
+    ``private_address``, ``too_many_redirects``,
     ``too_large``, ``timeout``, ``connection_error``, ``http_<status>``,
     ``invalid_json``.
     """
@@ -197,15 +198,37 @@ class PublicOnlyTransport(httpx2.HTTPTransport):
         )
 
 
+PROXY_ENV_VARS = ("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy")
+PROXY_MESSAGE = (
+    "Course import does not work through a proxy: a proxy resolves addresses itself, so "
+    "the app could not make sure it only connects to public servers. Unset "
+    + "/".join(PROXY_ENV_VARS[::2])
+    + " for the backend (or start it without them) and try again."
+)
+
+
 def proxy_configured() -> bool:
-    return any(os.environ.get(name) for name in ("HTTPS_PROXY", "https_proxy", "ALL_PROXY"))
+    return any(os.environ.get(name) for name in PROXY_ENV_VARS)
+
+
+class ProxyConfiguredError(Exception):
+    """A proxy is configured; the importer refuses to send anything."""
+
+
+class ProxyRefusingTransport(httpx2.BaseTransport):
+    """Used when a proxy is configured: every request fails before any connection.
+
+    Proxies are not supported (fail closed): going through one would skip the
+    public-address check and IP pinning that ``PublicOnlyTransport`` provides.
+    """
+
+    def handle_request(self, request: httpx2.Request) -> httpx2.Response:
+        raise ProxyConfiguredError(PROXY_MESSAGE)
 
 
 def default_transport() -> httpx2.BaseTransport:
     if proxy_configured():
-        # The proxy resolves names, so address checks cannot run here; the host
-        # allowlist still applies to every request and redirect.
-        return httpx2.HTTPTransport(trust_env=True)
+        return ProxyRefusingTransport()
     return PublicOnlyTransport()
 
 
@@ -387,6 +410,8 @@ class SafeFetcher:
             try:
                 request = self._client.build_request("GET", url)
                 response = self._client.send(request, stream=True)
+            except ProxyConfiguredError as exc:
+                raise FetchError("proxy_not_supported", PROXY_MESSAGE, url=url) from exc
             except PrivateAddressError as exc:
                 raise FetchError(
                     "private_address", "The host resolves to a non-public address.", url=url

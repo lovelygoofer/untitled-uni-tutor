@@ -122,7 +122,7 @@ Same steps, with `python3 -m venv .venv`, `source .venv/bin/activate` and `cp` i
 4. Open the course: the **Syllabus** tab tracks completion and planned dates, **Assignments** lets you set your own deadlines (OCW publishes none), reveal solutions and submit work (file uploads or a typed answer; text is extracted from PDF, Word and other supported files), and **Resources** opens the downloaded files.
 5. **Refresh** re-reads a course from OCW and keeps your progress; **Remove** deletes the course and the files only it used.
 
-Imports need internet access to `ocw.mit.edu`; requests are limited to one per second and follow its robots.txt.
+Imports need direct internet access to `ocw.mit.edu`; requests are limited to one per second and follow its robots.txt. Outgoing proxies are not supported: if `HTTPS_PROXY` or `ALL_PROXY` is set for the backend, imports stop with a `proxy_not_supported` message before connecting, because a proxy would bypass the app's check that it only connects to public servers. Start the backend without those variables.
 
 ## Where your data lives
 

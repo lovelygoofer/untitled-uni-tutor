@@ -733,12 +733,12 @@ export function ImportWizard() {
     async function poll() {
       try {
         const updated = await getImport(runId!, controller.signal);
-        if (!cancelled && runTracker.current.isCurrent(token)) {
+        if (!cancelled && pollTracker.current.isCurrent(token)) {
           setRun(updated);
           setPollError(null);
         }
       } catch (error) {
-        if (!cancelled && runTracker.current.isCurrent(token)) {
+        if (!cancelled && pollTracker.current.isCurrent(token)) {
           setPollError(
             "Connection to the importer was lost: " +
               errorMessage(error) +
@@ -746,7 +746,7 @@ export function ImportWizard() {
           );
         }
       } finally {
-        if (!cancelled && runTracker.current.isCurrent(token)) {
+        if (!cancelled && pollTracker.current.isCurrent(token)) {
           timer = setTimeout(() => void poll(), POLL_MS);
         }
       }
@@ -840,7 +840,7 @@ export function ImportWizard() {
             ) : null}
           </>
         ) : (
-          <ProgressPanel run={run} onChange={showRun} busy={actionBusy} onAction={action} />
+          <ProgressPanel run={run} busy={actionBusy} onAction={action} />
         )}
       </div>
     );

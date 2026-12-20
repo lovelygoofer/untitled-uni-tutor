@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import { SubmissionPanel } from "@/components/courses/SubmissionPanel";
 import { Button } from "@/components/ui/Button";
@@ -14,6 +14,8 @@ import {
   type CompletionStatus,
   type Resource,
 } from "@/lib/api/courses";
+
+import { createMutationGate, confirmDelete } from "@/lib/assignments.mjs";
 
 const STATUS_LABELS: Record<CompletionStatus, string> = {
   not_started: "Not started",
@@ -66,23 +68,41 @@ function Row({
   const [showSolution, setShowSolution] = useState(false);
   const [showSubmit, setShowSubmit] = useState(false);
   const a = assignment;
+  const gate = useMemo(() => createMutationGate(), []);
+  const [busy, setBusy] = useState(false);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [submissionBusy, setSubmissionBusy] = useState(false);
+  const persisted = toLocalInput(a.personal_deadline);
 
   async function update(body: Parameters<typeof patchAssignment>[1]) {
+    if (submissionBusy || gate.isBusy()) return;
+    setBusy(true);
     setError(null);
     try {
-      onChange(await patchAssignment(a.id, body));
+      await gate.run(async () => {
+        onChange(await patchAssignment(a.id, body));
+        if ("personal_deadline" in body || "clear_deadline" in body) setDraft(null);
+      });
     } catch (e) {
       setError(errorMessage(e));
+    } finally {
+      setBusy(false);
     }
   }
 
   async function remove() {
+    if (submissionBusy || gate.isBusy() || !confirmDelete(a, (message) => window.confirm(message))) return;
+    setBusy(true);
     setError(null);
     try {
-      await deleteAssignment(a.id);
-      onDelete(a.id);
+      await gate.run(async () => {
+        await deleteAssignment(a.id);
+        onDelete(a.id);
+      });
     } catch (e) {
       setError(errorMessage(e));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -93,6 +113,7 @@ function Row({
           type="checkbox"
           className="mt-1"
           aria-label={`Mark ${a.title} completed`}
+          disabled={busy || submissionBusy}
           checked={a.completion_status === "completed"}
           onChange={(e) =>
             update({ completion_status: e.target.checked ? "completed" : "not_started" })
@@ -141,6 +162,7 @@ function Row({
               <button
                 type="button"
                 className="text-stone-500 underline"
+                disabled={busy || submissionBusy}
                 onClick={() => update({ needs_review: false })}
               >
                 Looks right
@@ -149,6 +171,7 @@ function Row({
             <button
               type="button"
               className="font-medium text-stone-700 underline"
+              disabled={busy || submissionBusy}
               onClick={() => setShowSubmit(!showSubmit)}
               aria-expanded={showSubmit}
             >
@@ -158,6 +181,8 @@ function Row({
           {showSubmit ? (
             <SubmissionPanel
               assignmentId={a.id}
+              disabled={busy}
+              onBusyChange={setSubmissionBusy}
               onSubmitted={() =>
                 onChange({
                   ...a,
@@ -173,22 +198,24 @@ function Row({
           <input
             type="datetime-local"
             className={`rounded border border-stone-300 px-2 py-1 text-xs ${deadlineTone(a)}`}
-            defaultValue={toLocalInput(a.personal_deadline)}
-            onBlur={(e) => {
-              const value = e.target.value;
-              if (value === toLocalInput(a.personal_deadline)) return;
-              update(
-                value
-                  ? { personal_deadline: new Date(value).toISOString() }
-                  : { clear_deadline: true },
-              );
-            }}
+            value={draft ?? persisted}
+            disabled={busy || submissionBusy}
+            onChange={(e) => setDraft(e.target.value)}
           />
+          <span className="block">Saved: {persisted || "Not set"} (local time)</span>
+          {draft !== null && draft !== persisted ? (
+            <span className="block">
+              Unsaved draft
+              <Button disabled={busy || submissionBusy} onClick={() => void update(draft ? { personal_deadline: new Date(draft).toISOString() } : { clear_deadline: true })}>Save / retry</Button>
+              <Button disabled={busy || submissionBusy} onClick={() => { setDraft(null); setError(null); }}>Revert</Button>
+            </span>
+          ) : null}
         </label>
         <label className="text-xs text-stone-600">
           <span className="block">Status</span>
           <select
             className="rounded border border-stone-300 px-2 py-1 text-xs"
+            disabled={busy || submissionBusy}
             value={a.completion_status}
             onChange={(e) => update({ completion_status: e.target.value as CompletionStatus })}
           >
@@ -200,12 +227,13 @@ function Row({
           </select>
         </label>
         {a.source === "user" ? (
-          <Button onClick={remove} aria-label={`Delete ${a.title}`}>
+          <Button disabled={busy || submissionBusy} onClick={remove} aria-label={`Delete ${a.title}`}>
             Delete
           </Button>
         ) : null}
       </div>
-      {error ? <p className="mt-1 text-xs text-red-700">{error}</p> : null}
+      {busy ? <p role="status">Saving…</p> : null}
+      {error ? <p role="alert" className="mt-1 text-xs text-red-700">{error}</p> : null}
     </li>
   );
 }
@@ -219,7 +247,7 @@ export function AssignmentTable({
   assignments: Assignment[];
   resources?: Resource[];
   showCourse?: boolean;
-  onChange: (next: Assignment[]) => void;
+  onChange: (update: (previous: Assignment[]) => Assignment[]) => void;
 }) {
   const byId = new Map(resources.map((r) => [r.id, r]));
   return (
@@ -231,9 +259,9 @@ export function AssignmentTable({
           resources={byId}
           showCourse={showCourse}
           onChange={(updated) =>
-            onChange(assignments.map((x) => (x.id === updated.id ? { ...x, ...updated } : x)))
+            onChange((assignments) => assignments.map((x) => (x.id === updated.id ? { ...x, ...updated } : x)))
           }
-          onDelete={(id) => onChange(assignments.filter((x) => x.id !== id))}
+          onDelete={(id) => onChange((assignments) => assignments.filter((x) => x.id !== id))}
         />
       ))}
     </ul>

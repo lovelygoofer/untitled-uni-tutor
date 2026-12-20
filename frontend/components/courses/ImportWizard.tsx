@@ -699,9 +699,11 @@ export function ImportWizard() {
     [router, runParam],
   );
 
+  // An already-loaded run must not be replaced by a redundant, potentially older GET.
+  const runId = run?.id;
   // Navigating directly to a run or refreshing its URL restores that exact run.
   useEffect(() => {
-    if (!runParam) return;
+    if (!runParam || runId === runParam) return;
     const controller = new AbortController();
     const token = restoreTracker.current.begin();
     getImport(runParam, controller.signal)
@@ -720,10 +722,9 @@ export function ImportWizard() {
       controller.abort();
       restoreTracker.current.invalidate();
     };
-  }, [runParam, restoreVersion]);
+  }, [runParam, restoreVersion, runId]);
 
   // Sequential polling: wait for each response before scheduling another request.
-  const runId = run?.id;
   const status = run?.status;
   useEffect(() => {
     if (!runId || !status || !ACTIVE_RUN_STATUSES.includes(status) || actionBusy) return;

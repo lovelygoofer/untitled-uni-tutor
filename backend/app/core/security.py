@@ -18,6 +18,7 @@ together, as defence in depth; none of them alone is sufficient CSRF protection:
 from __future__ import annotations
 
 import ipaddress
+import re
 
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -28,6 +29,10 @@ CSRF_HEADER_VALUE = "untitled-uni-tutor"
 LOOPBACK_HOSTNAMES = frozenset({"localhost", "127.0.0.1", "::1"})
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 JSON_CONTENT_TYPES = ("application/json",)
+# Raw file uploads (submission files) are the one non-JSON body. They still need the
+# custom header and an allowed origin, which a cross-site form cannot provide.
+UPLOAD_CONTENT_TYPE = "application/octet-stream"
+UPLOAD_PATH = re.compile(r"^/api/submissions/[0-9a-f-]{36}/files$")
 
 
 class InsecureBindError(RuntimeError):
@@ -86,14 +91,16 @@ class LocalApiGuard:
             await self.app(scope, receive, send)
             return
         headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]}
-        problem = self._check(scope["method"].upper(), headers)
+        problem = self._check(scope["method"].upper(), headers, scope.get("path", ""))
         if problem is not None:
             code, message = problem
             await error_response(403, code, message)(scope, receive, send)
             return
         await self.app(scope, receive, send)
 
-    def _check(self, method: str, headers: dict[str, str]) -> tuple[str, str] | None:
+    def _check(
+        self, method: str, headers: dict[str, str], path: str = ""
+    ) -> tuple[str, str] | None:
         host, port = _split_host_header(headers.get("host", ""))
         if host not in LOOPBACK_HOSTNAMES or (port is not None and port != self.port):
             return "untrusted_host", "Requests must be addressed to localhost."
@@ -107,6 +114,7 @@ class LocalApiGuard:
         has_body = int(headers.get("content-length") or 0) > 0 or "transfer-encoding" in headers
         if has_body:
             content_type = headers.get("content-type", "").split(";")[0].strip().lower()
-            if content_type not in JSON_CONTENT_TYPES:
+            upload = content_type == UPLOAD_CONTENT_TYPE and UPLOAD_PATH.match(path)
+            if content_type not in JSON_CONTENT_TYPES and not upload:
                 return "unsupported_content_type", "Request bodies must be JSON."
         return None

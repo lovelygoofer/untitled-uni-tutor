@@ -8,6 +8,7 @@ from app.models.audit_event import AuditEvent
 from app.models.course import Assignment, Course, ImportRun, Resource, SyllabusItem
 from app.models.extraction import Extraction, ExtractionBlock
 from app.models.stored_file import FileReference, StoredFile
+from app.models.submission import Submission, SubmissionFile
 
 __all__ = [
     "Assignment",
@@ -19,5 +20,7 @@ __all__ = [
     "ImportRun",
     "Resource",
     "StoredFile",
+    "Submission",
+    "SubmissionFile",
     "SyllabusItem",
 ]

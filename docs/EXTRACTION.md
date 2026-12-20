@@ -1,6 +1,6 @@
 # Tier-1 document extraction
 
-Issue #30 implements deterministic text extraction for PDF, DOCX and importer HTML, the formats the issue scopes. The other Tier-1 formats of decision F10 (plain text, Markdown, code and WebVTT/SRT captions) are detected at ingest but come back `unsupported` until their follow-up issue. There is no OCR, no AI, no network access and no API route (U5 comes first). The approved design is `docs/specs/file-ingestion.md` §4–§9. This page describes what is actually built, its limits, and the open points.
+Issue #30 implements deterministic text extraction for PDF, DOCX and importer HTML, the formats the issue scopes. The other Tier-1 formats of decision F10 (plain text, Markdown, code and WebVTT/SRT captions) are detected at ingest but come back `unsupported` until their follow-up issue #37 (PR #38). There is no OCR, no AI, no network access and no API route (U5 comes first). The approved design is `docs/specs/file-ingestion.md` §4–§9. Implementation choices were approved as D-023 (E1–E10) in `docs/DECISIONS.md`. This page describes what is actually built and its limits.
 
 ## Supported formats
 
@@ -32,7 +32,7 @@ Issue #30 implements deterministic text extraction for PDF, DOCX and importer HT
    5. Writes one `extractions` row and its `extraction_blocks` in one transaction.
 4. **Read:** `get`, `list_for_file`, `blocks(offset, limit)` and `active_extraction` (§4.3 rule, without pinning: there is no pin column yet).
 
-Originals are never modified. `extractions.file_id` links each derivative to its source bytes, and `settings_json` records exactly how it was produced. When the last reference to a file is removed, its `stored_files` row goes, and the database cascades to its extractions and blocks (spec §4.2: deleted "with all its extractions").
+Originals are never modified. `extractions.file_id` links each derivative to its source bytes, and `settings_json` records exactly how it was produced. When the last reference to a file is removed, its `stored_files` row goes, and the database cascades to all its extractions (corrections that point at an earlier extraction included) and their blocks (spec §4.2: deleted "with all its extractions").
 
 ## Status and warnings
 
@@ -44,15 +44,16 @@ Originals are never modified. `extractions.file_id` links each derivative to its
 | `malformed` | `failed` (or `rejected` for duplicate zip entries) | The parser cannot open or read the file; also used when a library raises unexpectedly (`details.error` has the exception type, never the content) |
 | `truncated` | `failed` if nothing was read; `partial` otherwise | PDF without `%%EOF` near the end; zip with a missing directory or damaged entries |
 | `unreadable_section` | `partial` | A PDF page that errors |
-| `no_text_layer` *(added)* | `partial`, or `needs_ocr` when no page has text | A PDF page with no text layer; images |
+| `no_text_layer` *(D-023)* | `partial`, or `needs_ocr` when no page has text | A PDF page with no text layer; images |
 | `math_extraction_unreliable` | unchanged | A page whose text is at least 2% (and at least 5 characters) math symbols, Greek letters or unmapped glyphs. A heuristic |
 | `output_truncated` | `partial` | Total text reached `APP_EXTRACTION_MAX_CHARS`; what was read is kept |
 | `limit_exceeded` | `rejected` | A preflight limit; `details.limit` names it |
-| `macro_enabled` *(added)* | `rejected` | `.docm` or a package with `word/vbaProject.bin` |
-| `unrecognized_format` *(added)* | `rejected` | Content matches no known kind |
-| `unsupported_format` *(added)* | `unsupported` | Known format, no parser (text, Markdown, code and captions until their follow-up; zip, legacy `.doc`, …) |
-| `timeout` *(added)* | `failed` | The worker exceeded `APP_EXTRACTION_TIMEOUT_SECONDS` and was killed |
-| `worker_crashed` *(added)* | `failed` | The worker died or ran out of memory |
+| `macro_enabled` *(D-023)* | `rejected` | `.docm` or a package with `word/vbaProject.bin` |
+| `unrecognized_format` *(D-023)* | `rejected` | Content matches no known kind |
+| `unsupported_format` *(D-023)* | `unsupported` | Known format, no parser (text, Markdown, code and captions until their follow-up; zip, legacy `.doc`, …) |
+| `timeout` *(D-023)* | `failed` | The worker exceeded `APP_EXTRACTION_TIMEOUT_SECONDS` and was killed |
+| `worker_crashed` *(D-023)* | `failed` | The worker died or ran out of memory |
+| `memory_limit_unavailable` *(D-023, E9)* | `failed` | On Linux or Windows, the worker could not apply its memory limit, so nothing was parsed (`details`: `limit`, `max`, `platform`) |
 
 - **Completeness** is `pages_with_text / page_count` for PDFs and `1.0` for other files that succeeded. It is `null` where it can't be measured (empty, failed, or partial non-PDF output).
 - **Recognition confidence** is always `null`: native extraction has none (spec §6).
@@ -71,7 +72,7 @@ Originals are never modified. `extractions.file_id` links each derivative to its
 | `APP_HTML_MAX_ELEMENTS` / `APP_HTML_MAX_DEPTH` | 200,000 / 512 | Building the tree (a streaming pre-pass counts them) |
 | `APP_EXTRACTION_MAX_CHARS` | 5,000,000 | Storing blocks |
 | `APP_EXTRACTION_TIMEOUT_SECONDS` | 120 | Wall clock per parse |
-| `APP_EXTRACTION_MEMORY_LIMIT_MB` | 2,048 | Address space of the worker (Linux/macOS only) |
+| `APP_EXTRACTION_MEMORY_LIMIT_MB` | 2,048 | Parsing in the worker. Linux: address space (`RLIMIT_AS`); Windows: committed memory (Job Object); required on both, so the extraction fails if it can't be applied. Not enforced on macOS |
 | `APP_WORK_DIR` | `./data/tmp` | Parser job folders live in `<work dir>/parse/<job>/` |
 
 Changing a limit changes the fingerprint, so the next `extract` call creates a new extraction instead of reusing one made under different limits.
@@ -87,9 +88,10 @@ What *is* applied:
 - a memory limit of `APP_EXTRACTION_MEMORY_LIMIT_MB`:
   - **Linux:** `RLIMIT_AS` (address space);
   - **Windows:** the worker puts itself in a Job Object with a per-process committed-memory limit;
-  - **macOS:** not enforced (`RLIMIT_AS` is accepted but ignored), and macOS isn't a target platform;
+  - on Linux and Windows the limit is **required** (D-023, E9). If it can't be applied (for example, Windows refusing a nested Job Object), the worker parses nothing and the extraction is `failed` with `memory_limit_unavailable`. Like every `failed` result, it is retried on the next call. Timeouts and size limits are not a substitute for memory protection. If an existing hard `RLIMIT_AS` is already lower than the setting, that stricter limit stays and counts as applied;
+  - **macOS:** not enforced (`RLIMIT_AS` is accepted but ignored). macOS is unsupported for this target, and extraction there runs without a memory limit;
   - allocations past the limit raise `MemoryError`, recorded as `failed` with `worker_crashed`. A CI test checks this on Linux and Windows;
-  - if the limit can't be set (for example, nested jobs refused on old Windows), parsing still runs, bounded by the page, size and element limits (decision E9, pending);
+  - `ExtractionService(isolation="inline")` parses in the calling process without any of these protections. It is for tests only; the app always uses the worker;
 - a best-effort network block: Python socket creation raises, but native code could bypass it, and none of the parsers use the network;
 - a fresh working folder per job, removed afterwards; leftovers older than an hour are swept at app startup;
 - least data: one read-only file path and the limits; no database, settings or keys.
@@ -117,7 +119,7 @@ Pinned in `backend/requirements.txt`. Audited on 2026-12-19 for the Linux (`many
 - allow relinking;
 - in addition to the notices already required for pypdfium2.
 
-No distribution model or software licence has been chosen for the app. **Before the app is distributed in any bundled form, a separate licence compliance review is required.** Removing lxml on speculation is not planned (decision E10, pending). lxml can be built against a system libxml2 without libiconv, but that is not the wheel `pip` installs.
+No distribution model or software licence has been chosen for the app. **Before the app is distributed in any bundled form, a separate licence compliance review is required.** lxml stays (D-023, E10). lxml can be built against a system libxml2 without libiconv, but that is not the wheel `pip` installs.
 
 **Repeatable audit.** `backend/scripts/audit_dependencies.py` compares the installed extraction stack with the reviewed baseline in `backend/dependency-audit.json` and fails when any of these changes:
 - a version, or its pin in `requirements.txt`;

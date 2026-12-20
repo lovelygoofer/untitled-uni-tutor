@@ -7,10 +7,12 @@ so they cannot take down the API. Measures applied in the worker:
 * ``spawn`` start method (the same on Windows, Linux and macOS);
 * a wall-clock timeout, after which the process is killed (status ``failed``,
   warning ``timeout``);
-* a memory limit: ``RLIMIT_AS`` (address space) on Linux, and a Job Object with a
-  per-process committed-memory limit on Windows. Neither is enforced on macOS, where
-  ``RLIMIT_AS`` is accepted but not applied. If the limit cannot be set, parsing still
-  runs, bounded only by the page, size and element limits;
+* a memory limit (decision D-023, E9): ``RLIMIT_AS`` (address space) on Linux, and a
+  Job Object with a per-process committed-memory limit on Windows. On those platforms
+  the limit is required: if it cannot be applied, the worker does not parse and the
+  extraction fails with ``memory_limit_unavailable``. Timeouts and size limits are not
+  treated as a substitute. macOS enforces no limit (``RLIMIT_AS`` is accepted but not
+  applied) and is not a supported platform for this target;
 * best-effort network block: Python socket creation raises (native code could bypass
   it; none of the chosen parsers use the network);
 * a fresh working directory per job, removed by the caller;
@@ -34,6 +36,7 @@ from typing import Any
 from app.services.extraction.types import (
     FAILED,
     W_MALFORMED,
+    W_MEMORY_LIMIT_UNAVAILABLE,
     W_TIMEOUT,
     W_WORKER_CRASHED,
     ExtractionLimits,
@@ -149,10 +152,33 @@ def _limit_memory(megabytes: int) -> str | None:
     except ImportError:
         return None
     try:
+        _soft, hard = resource.getrlimit(resource.RLIMIT_AS)
+        if hard != resource.RLIM_INFINITY and hard < limit:
+            limit = hard  # an existing, stricter hard limit stays in force
         resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
     except (ValueError, OSError):
-        return None  # e.g. the hard limit is already lower; that stricter limit stays
+        return None
     return "rlimit_as"
+
+
+def memory_limit_required() -> bool:
+    """Linux and Windows must apply the memory limit before parsing (D-023, E9)."""
+    return sys.platform.startswith("linux") or sys.platform == "win32"
+
+
+def apply_memory_limit(megabytes: int) -> ParseOutput | None:
+    """Apply the worker memory limit; a failed result if it is required but not applied."""
+    mechanism = _limit_memory(megabytes)
+    if mechanism is None and memory_limit_required():
+        return failure(
+            FAILED,
+            W_MEMORY_LIMIT_UNAVAILABLE,
+            "The parser memory limit could not be applied, so the file was not parsed.",
+            limit="extraction_memory_limit_mb",
+            max=megabytes,
+            platform=sys.platform,
+        )
+    return None
 
 
 def run_parser(job: WorkerJob) -> ParseOutput:
@@ -176,7 +202,10 @@ def run_parser(job: WorkerJob) -> ParseOutput:
 
 def _child_main(connection: Connection, job: WorkerJob) -> None:
     try:
-        _limit_memory(job.memory_limit_mb)
+        refused = apply_memory_limit(job.memory_limit_mb)
+        if refused is not None:  # never parse without the required memory limit
+            connection.send(refused)
+            return
         _block_network()
         os.chdir(job.work_dir)
         output = run_parser(job)

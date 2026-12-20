@@ -52,8 +52,10 @@ class Extraction(Base):
     external_processing: Mapped[dict[str, Any] | None] = mapped_column(
         "external_processing_json", JSON
     )
+    # A correction is derived from an earlier extraction of the same file; it goes with
+    # the file like every other derivative (D-023, E4), so this must not block the purge.
     based_on_extraction_id: Mapped[str | None] = mapped_column(
-        String(36), ForeignKey("extractions.id", ondelete="RESTRICT")
+        String(36), ForeignKey("extractions.id", ondelete="CASCADE")
     )
     # SHA-256 of parser, parser version and settings: same file + same fingerprint
     # means the same deterministic result, so the work can be reused.

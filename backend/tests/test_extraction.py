@@ -8,6 +8,7 @@ own tests at the end.
 import inspect
 import io
 import logging
+import multiprocessing
 import os
 import socket
 import subprocess
@@ -446,6 +447,24 @@ def test_removing_the_last_reference_removes_extractions(service, store, session
     assert count_rows(session_factory, ExtractionBlock) == 0
 
 
+def test_purging_a_file_removes_corrections_based_on_its_extractions(
+    service, store, session_factory, add_file
+):
+    # D-023 E4: every derivative goes with its file, including a correction that points
+    # at an earlier extraction (based_on_extraction_id must not block the cascade).
+    file_id = add_file("sample.pdf")
+    original = service.extract(file_id)
+    correction = service.extract(file_id, force=True)
+    with session_factory() as session:
+        session.get(Extraction, correction.id).based_on_extraction_id = original.id
+        session.commit()
+    with session_factory() as session:
+        store.remove_reference(session, file_id, FileOwnerRef("user_upload", "upload-0"))
+        session.commit()
+    assert count_rows(session_factory, Extraction) == 0
+    assert count_rows(session_factory, ExtractionBlock) == 0
+
+
 # --------------------------------------------------------- idempotency / reuse
 
 
@@ -572,6 +591,64 @@ def test_worker_memory_limit_stops_large_allocations():
     mechanism, outcome = completed.stdout.split()
     assert mechanism == ("job_object" if sys.platform == "win32" else "rlimit_as")
     assert outcome == "memory-error"
+
+
+_STRICTER_HARD_LIMIT_PROBE = """
+import resource, sys
+sys.path.insert(0, sys.argv[1])
+hard = 512 * 1024 * 1024
+resource.setrlimit(resource.RLIMIT_AS, (hard, hard))
+from app.services.extraction.worker import _limit_memory
+print(_limit_memory(2048), resource.getrlimit(resource.RLIMIT_AS)[1] == hard)
+"""
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="RLIMIT_AS check is Linux-only")
+def test_a_stricter_existing_hard_limit_counts_as_applied():
+    backend_root = str(Path(__file__).resolve().parents[1])
+    completed = subprocess.run(
+        [sys.executable, "-I", "-c", _STRICTER_HARD_LIMIT_PROBE, backend_root],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    )
+    assert completed.stdout.split() == ["rlimit_as", "True"]
+
+
+def test_memory_limit_is_required_on_linux_and_windows(monkeypatch):
+    monkeypatch.setattr(worker_module.sys, "platform", "linux")
+    assert worker_module.memory_limit_required()
+    monkeypatch.setattr(worker_module.sys, "platform", "win32")
+    assert worker_module.memory_limit_required()
+    monkeypatch.setattr(worker_module.sys, "platform", "darwin")
+    assert not worker_module.memory_limit_required()
+
+
+def test_extraction_fails_safely_when_the_memory_limit_cannot_be_applied(monkeypatch, tmp_path):
+    # D-023 E9: on Linux and Windows the worker must not parse without its memory limit.
+    monkeypatch.setattr(worker_module, "_limit_memory", lambda megabytes: None)
+    monkeypatch.setattr(worker_module, "memory_limit_required", lambda: True)
+
+    def must_not_parse(job):
+        raise AssertionError("parsed without the memory limit")
+
+    monkeypatch.setattr(worker_module, "run_parser", must_not_parse)
+    receiver, sender = multiprocessing.Pipe(duplex=False)
+    job = WorkerJob("pdf", str(FIXTURES / "sample.pdf"), ExtractionLimits(), 2048, str(tmp_path))
+    worker_module._child_main(sender, job)  # returns before touching sockets or the cwd
+    output = receiver.recv()
+    assert output.status == "failed"
+    (warning,) = output.warnings
+    assert warning.code == "memory_limit_unavailable"
+    assert warning.details["limit"] == "extraction_memory_limit_mb"
+    assert warning.details["max"] == 2048
+
+
+def test_no_memory_limit_is_not_an_error_where_none_is_required(monkeypatch):
+    monkeypatch.setattr(worker_module, "_limit_memory", lambda megabytes: None)
+    monkeypatch.setattr(worker_module, "memory_limit_required", lambda: False)
+    assert worker_module.apply_memory_limit(2048) is None
 
 
 def test_worker_timeout_kills_the_parse(tmp_path):

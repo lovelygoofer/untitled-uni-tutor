@@ -32,12 +32,14 @@ def isolated_app_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("APP_DATABASE_URL", f"sqlite:///{tmp_path / 'isolated-app.db'}")
     monkeypatch.setenv("APP_STORAGE_DIR", str(tmp_path / "app-storage"))
     monkeypatch.setenv("APP_WORK_DIR", str(tmp_path / "app-work"))
+    monkeypatch.setenv("APP_CACHE_DIR", str(tmp_path / "app-cache"))
 
 
 def assert_not_real_data(settings: Settings) -> None:
     real_data = (REPO_ROOT / "data").resolve()
     assert not settings.resolved_storage_dir.resolve().is_relative_to(real_data)
     assert not settings.resolved_work_dir.resolve().is_relative_to(real_data)
+    assert not settings.resolved_cache_dir.resolve().is_relative_to(real_data)
 
 
 @pytest.fixture
@@ -64,7 +66,16 @@ def build_client(engine: Engine) -> Iterator[TestClient]:
 
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_settings] = lambda: settings
-    with TestClient(app, base_url="http://localhost:8000", raise_server_exceptions=False) as client:
+    with TestClient(
+        app,
+        base_url="http://localhost:8000",
+        raise_server_exceptions=False,
+        headers={
+            "X-Requested-With": "untitled-uni-tutor",
+            "Origin": "http://localhost:3000",
+            "Content-Type": "application/json",
+        },
+    ) as client:
         yield client
     engine.dispose()
 

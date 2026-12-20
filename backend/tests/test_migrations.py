@@ -24,6 +24,13 @@ def test_upgrade_creates_tables_and_downgrade_removes_them(database_url):
         "file_references",
         "extractions",
         "extraction_blocks",
+        "courses",
+        "import_runs",
+        "syllabus_items",
+        "assignments",
+        "resources",
+        "submissions",
+        "submission_files",
     }
 
     command.upgrade(config, "head")

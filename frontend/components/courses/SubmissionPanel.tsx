@@ -1,0 +1,254 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+import { Button } from "@/components/ui/Button";
+import { errorMessage } from "@/lib/api/client";
+import {
+  addTypedAnswer,
+  formatBytes,
+  getSubmissionText,
+  listSubmissions,
+  openDraft,
+  removeSubmissionFile,
+  retrySubmissionExtraction,
+  submitSubmission,
+  uploadSubmissionFile,
+  type Submission,
+  type SubmissionFile,
+} from "@/lib/api/courses";
+
+const EXTRACTION_LABEL: Record<string, string> = {
+  pending: "reading text…",
+  succeeded: "text extracted",
+  partial: "text partly extracted",
+  needs_ocr: "image or scan: no text yet (OCR not available)",
+  empty: "no text found",
+  unsupported: "text extraction not supported for this type yet",
+  failed: "text extraction failed",
+  interrupted: "text extraction was interrupted when the app stopped",
+  rejected: "file could not be read safely",
+  not_requested: "stored",
+};
+
+function FileRow({
+  file,
+  editable,
+  onRemove,
+  onRetry,
+}: {
+  file: SubmissionFile;
+  editable: boolean;
+  onRemove: (id: string) => void;
+  onRetry: (id: string) => void;
+}) {
+  const [text, setText] = useState<string | null>(null);
+
+  async function showText() {
+    try {
+      const result = await getSubmissionText(file.id);
+      setText(result.blocks.map((b) => b.text).join("\n") || "(no text)");
+    } catch (e) {
+      setText(errorMessage(e));
+    }
+  }
+
+  return (
+    <li className="py-1.5 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-medium text-stone-800">{file.original_filename}</span>
+        <span className="text-xs text-stone-500">
+          {formatBytes(file.size_bytes)} ·{" "}
+          {EXTRACTION_LABEL[file.extraction_status] ?? file.extraction_status}
+        </span>
+        {file.extraction_id ? (
+          <button type="button" className="text-xs text-stone-500 underline" onClick={showText}>
+            Show text
+          </button>
+        ) : null}
+        {["interrupted", "failed"].includes(file.extraction_status) ? (
+          <button
+            type="button"
+            className="text-xs text-stone-700 underline"
+            onClick={() => onRetry(file.id)}
+          >
+            Retry extraction
+          </button>
+        ) : null}
+        {editable ? (
+          <button
+            type="button"
+            className="text-xs text-red-700 underline"
+            onClick={() => onRemove(file.id)}
+          >
+            Remove
+          </button>
+        ) : null}
+      </div>
+      {text ? (
+        <pre className="mt-1 max-h-48 overflow-auto rounded bg-white p-2 text-xs whitespace-pre-wrap text-stone-700 ring-1 ring-stone-200">
+          {text}
+        </pre>
+      ) : null}
+    </li>
+  );
+}
+
+export function SubmissionPanel({
+  assignmentId,
+  onSubmitted,
+}: {
+  assignmentId: string;
+  onSubmitted: () => void;
+}) {
+  const [submissions, setSubmissions] = useState<Submission[] | null>(null);
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const reload = () => setReloadKey((k) => k + 1);
+
+  useEffect(() => {
+    let cancelled = false;
+    listSubmissions(assignmentId)
+      .then((r) => !cancelled && setSubmissions(r.submissions))
+      .catch((e) => !cancelled && setError(errorMessage(e)));
+    return () => {
+      cancelled = true;
+    };
+  }, [assignmentId, reloadKey]);
+
+  // Text extraction runs in the background; check again until it has finished.
+  const pending = submissions?.some((s) => s.files.some((f) => f.extraction_status === "pending"));
+  useEffect(() => {
+    if (!pending) return;
+    const timer = setTimeout(() => setReloadKey((k) => k + 1), 1500);
+    return () => clearTimeout(timer);
+  }, [pending, submissions]);
+
+  const draft = submissions?.find((s) => s.status === "draft") ?? null;
+  const past = submissions?.filter((s) => s.status !== "draft") ?? [];
+
+  async function run(fn: () => Promise<unknown>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await fn();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+      reload();
+    }
+  }
+
+  async function ensureDraft(): Promise<Submission> {
+    return draft ?? (await openDraft(assignmentId));
+  }
+
+  function onFiles(files: FileList | null) {
+    if (!files?.length) return;
+    const list = [...files];
+    void run(async () => {
+      const d = await ensureDraft();
+      for (const file of list) await uploadSubmissionFile(d.id, file);
+    });
+  }
+
+  return (
+    <div className="mt-3 rounded-lg bg-stone-50 p-3">
+      <p className="text-xs font-semibold text-stone-700">
+        {draft ? `Attempt ${draft.attempt_number} (draft)` : "Submit your work"}
+      </p>
+      {draft?.files.length ? (
+        <ul className="mt-1 divide-y divide-stone-200">
+          {draft.files.map((f) => (
+            <FileRow
+              key={f.id}
+              file={f}
+              editable
+              onRemove={(id) => void run(() => removeSubmissionFile(id))}
+              onRetry={(id) => void run(() => retrySubmissionExtraction(id))}
+            />
+          ))}
+        </ul>
+      ) : null}
+      <div className="mt-2 flex flex-wrap items-center gap-3">
+        <label className="cursor-pointer text-xs font-medium text-stone-700 underline">
+          Add files (PDF, Word, images, text)
+          <input
+            type="file"
+            multiple
+            className="sr-only"
+            disabled={busy}
+            onChange={(e) => {
+              onFiles(e.target.files);
+              e.target.value = "";
+            }}
+          />
+        </label>
+      </div>
+      <label className="mt-2 block text-xs text-stone-600">
+        <span className="block">Or type your answer (Markdown, LaTeX allowed)</span>
+        <textarea
+          value={typed}
+          onChange={(e) => setTyped(e.target.value)}
+          rows={3}
+          className="mt-1 w-full rounded border border-stone-300 bg-white px-2 py-1 font-mono text-xs"
+        />
+      </label>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <Button
+          disabled={busy || !typed.trim()}
+          onClick={() =>
+            void run(async () => {
+              const d = await ensureDraft();
+              await addTypedAnswer(d.id, typed);
+              setTyped("");
+            })
+          }
+        >
+          Add typed answer
+        </Button>
+        {draft ? (
+          <Button
+            disabled={busy || !draft.files.length}
+            onClick={() =>
+              void run(async () => {
+                await submitSubmission(draft.id);
+                onSubmitted();
+              })
+            }
+          >
+            Submit attempt {draft.attempt_number}
+          </Button>
+        ) : null}
+        {busy ? <span className="text-xs text-stone-500">Working…</span> : null}
+      </div>
+      {error ? <p className="mt-2 text-xs text-red-700">{error}</p> : null}
+      {past.length ? (
+        <div className="mt-3 border-t border-stone-200 pt-2">
+          {past.map((s) => (
+            <div key={s.id} className="mt-1">
+              <p className="text-xs text-stone-600">
+                Attempt {s.attempt_number} · submitted{" "}
+                {s.submitted_at ? new Date(s.submitted_at).toLocaleString() : ""}
+              </p>
+              <ul className="divide-y divide-stone-200">
+                {s.files.map((f) => (
+                  <FileRow
+                    key={f.id}
+                    file={f}
+                    editable={false}
+                    onRemove={() => undefined}
+                    onRetry={(id) => void run(() => retrySubmissionExtraction(id))}
+                  />
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}

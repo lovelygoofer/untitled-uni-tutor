@@ -1,7 +1,14 @@
-import { CourseWorkspace } from "@/components/courses/CourseWorkspace";
+import type { Metadata } from "next";
+import { Suspense } from "react";
 
-// No course detail endpoint exists on main yet. Do not treat a URL ID as a
-// verified course or fabricate its identity.
+import { CourseWorkspaceRoute } from "@/components/courses/CourseWorkspace";
+
+export const metadata: Metadata = { title: "Course" };
+
 export default function CoursePage() {
-  return <CourseWorkspace />;
+  return (
+    <Suspense fallback={<p className="text-sm text-stone-500">Loading course…</p>}>
+      <CourseWorkspaceRoute />
+    </Suspense>
+  );
 }

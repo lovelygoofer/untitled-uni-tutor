@@ -148,3 +148,20 @@ async function apiRequest<T>(
 
   return responseBody as T;
 }
+
+export function apiPost<T>(path: string, body: unknown = {}, options: RequestOptions = {}) {
+  return apiWrite<T>(path, "POST", body, options);
+}
+
+export function apiPatch<T>(path: string, body: unknown, options: RequestOptions = {}) {
+  return apiWrite<T>(path, "PATCH", body, options);
+}
+
+export function apiDelete(path: string, options: RequestOptions = {}): Promise<void> {
+  return apiWrite<void>(path, "DELETE", null, options);
+}
+
+export function errorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  return "Something went wrong.";
+}

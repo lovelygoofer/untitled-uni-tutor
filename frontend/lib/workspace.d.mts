@@ -4,6 +4,8 @@ export interface CourseSummary {
   code?: string;
   edition?: string;
   sourceUrl?: string;
+  /** Optional one-line summary, e.g. progress; not searched. */
+  detail?: string;
 }
 
 export const sections: readonly { id: string; label: string; description: string }[];

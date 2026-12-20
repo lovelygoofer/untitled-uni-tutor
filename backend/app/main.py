@@ -3,6 +3,7 @@
 Run from the ``backend`` folder with:  python -m app.serve --reload
 """
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -18,6 +19,11 @@ from app.services.files.startup import (
     collect_garbage_at_startup,
     sweep_parse_workspaces_at_startup,
 )
+from app.services.imports.worker import mark_interrupted_at_startup
+from app.services.net.safe_http import PROXY_MESSAGE, proxy_configured
+from app.services.submissions import recover_submissions_at_startup
+
+logger = logging.getLogger(__name__)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -30,6 +36,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Recover from interrupted file writes/deletes before serving (FileStore GC).
         await run_in_threadpool(collect_garbage_at_startup, settings)
         await run_in_threadpool(sweep_parse_workspaces_at_startup, settings)
+        await run_in_threadpool(mark_interrupted_at_startup, settings)
+        await run_in_threadpool(recover_submissions_at_startup, settings)
+        if proxy_configured():
+            logger.warning(PROXY_MESSAGE)
         yield
 
     app = FastAPI(

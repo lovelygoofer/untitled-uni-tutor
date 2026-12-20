@@ -94,6 +94,16 @@ class Settings(BaseSettings):
     # Comma-separated list of browser origins allowed to call the API.
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
+    # Course importer (docs/specs/ocw-importer.md). Politeness can only be made slower.
+    cache_dir: Path = Path("./data/cache")
+    import_request_interval_seconds: float = Field(default=1.0, ge=1.0, le=60.0)
+    import_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
+    import_file_total_seconds: float = Field(default=600.0, gt=0, le=3600)
+    import_max_bytes_per_import: int = Field(
+        default=2 * 1024 * MIB, gt=0, le=MAX_CONFIGURABLE_FILE_BYTES * 10
+    )
+    import_metadata_max_bytes: int = Field(default=20 * MIB, gt=0, le=1024 * MIB)
+
     @field_validator("database_url")
     @classmethod
     def _require_sqlite(cls, value: str) -> str:
@@ -116,6 +126,12 @@ class Settings(BaseSettings):
         if self.storage_dir.is_absolute():
             return self.storage_dir
         return (REPO_ROOT / self.storage_dir).resolve()
+
+    @property
+    def resolved_cache_dir(self) -> Path:
+        if self.cache_dir.is_absolute():
+            return self.cache_dir
+        return (REPO_ROOT / self.cache_dir).resolve()
 
     @property
     def resolved_work_dir(self) -> Path:

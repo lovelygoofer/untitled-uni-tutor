@@ -33,6 +33,8 @@ custom header. Use apiWrite in the frontend for mutations. Swagger's default
 Try it out does not add the custom header; use the frontend or an explicit
 HTTP client instead. Future binary uploads require an approved design
 compatible with the JSON-only rule; no multipart exception is introduced.
+Submission uploads follow this rule: `POST /api/submissions/{id}/files` takes
+JSON with the file's name and base64 content, capped before parsing.
 
 Errors use the standard envelope: invalid_host (400), invalid_origin (403),
 json_required (415), request_header_required (403). These are defence in depth,

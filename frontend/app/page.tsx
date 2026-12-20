@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-import { CourseDirectory } from "@/components/courses/CourseDirectory";
+import { CourseLibrary } from "@/components/courses/CourseLibrary";
 import { StudyOverview } from "@/components/courses/StudyOverview";
 import { SystemStatus } from "@/components/system/SystemStatus";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -19,12 +19,17 @@ export default function DashboardPage() {
             title="Courses"
             icon="courses"
             action={
-              <Link href="/courses" className="text-sm text-stone-600 underline">
-                My Courses
-              </Link>
+              <span className="flex gap-3 text-sm">
+                <Link href="/courses/import" className="text-stone-600 underline">
+                  Import a course
+                </Link>
+                <Link href="/courses" className="text-stone-600 underline">
+                  My Courses
+                </Link>
+              </span>
             }
           >
-            <CourseDirectory state={{ status: "unavailable" }} />
+            <CourseLibrary showImports={false} />
           </Panel>
           <StudyOverview />
         </div>

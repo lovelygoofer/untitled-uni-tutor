@@ -63,6 +63,9 @@ export function CourseDirectory({ state }: { state: DirectoryState }) {
                 <p className="text-xs text-stone-500">{course.code}</p>
                 <p className="font-medium">{course.title}</p>
                 <p className="text-sm text-stone-600">{course.edition}</p>
+                {course.detail ? (
+                  <p className="mt-2 text-xs text-stone-500">{course.detail}</p>
+                ) : null}
               </Link>
             </li>
           ))}

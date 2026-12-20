@@ -10,7 +10,11 @@ export function createActionLock(): {
   isLocked(): boolean;
   run<T>(action: () => Promise<T>): Promise<{ started: true; value: T } | { started: false }>;
 };
-export function searchResultsFor<T>(query: string, resultQuery: string, results: T[] | null): T[] | null;
+export function searchResultsFor<T>(
+  query: string,
+  resultQuery: string,
+  results: T[] | null,
+): T[] | null;
 export function isNotFound(error: unknown): boolean;
 export function createPollConnection(): {
   fail(reason: string): string;

@@ -204,7 +204,8 @@ function SearchStep({
               key={edition.provider_course_uid}
               edition={edition}
               onChoose={(choice) => {
-                if (searchResultsFor(query, resultQuery, results)?.includes(choice)) onChoose(choice);
+                if (searchResultsFor(query, resultQuery, results)?.includes(choice))
+                  onChoose(choice);
               }}
             />
           ))}
@@ -371,7 +372,9 @@ function ProgressPanel({
       <ErrorNote message={error} />
       <div className="mt-4 flex gap-2">
         {active ? (
-          <Button disabled={busy} onClick={() => void act(cancelImport)}>Cancel</Button>
+          <Button disabled={busy} onClick={() => void act(cancelImport)}>
+            Cancel
+          </Button>
         ) : null}
         {["failed", "interrupted", "cancelled", "completed_with_errors"].includes(run.status) ? (
           <Button disabled={busy} onClick={() => void act(retryImport)}>
@@ -422,8 +425,10 @@ function InventoryStep({
         setSelected(
           new Set(
             inventory.resources
-              .filter((resource) =>
-                resource.proposed_action === "download" && resource.download_status === "selected",
+              .filter(
+                (resource) =>
+                  resource.proposed_action === "download" &&
+                  resource.download_status === "selected",
               )
               .map((resource) => resource.id),
           ),
@@ -696,7 +701,8 @@ export function ImportWizard() {
       setPollError(null);
       setRestoreState("ready");
       setRestoreError(null);
-      if (next.id !== runParam) router.replace(`/courses/import?run=${encodeURIComponent(next.id)}`);
+      if (next.id !== runParam)
+        router.replace(`/courses/import?run=${encodeURIComponent(next.id)}`);
     },
     [router, runParam],
   );
@@ -797,7 +803,7 @@ export function ImportWizard() {
               message={
                 restoreState === "not_found"
                   ? "This import run was not found."
-                  : restoreError ?? "Could not restore this import run."
+                  : (restoreError ?? "Could not restore this import run.")
               }
             />
             <div className="mt-3 flex flex-wrap gap-3">
@@ -830,11 +836,7 @@ export function ImportWizard() {
           </Button>
         ) : null}
         {run.status === "awaiting_selection" ? (
-          <InventoryStep
-            run={run}
-            actionBusy={actionBusy}
-            onSelection={selection}
-          />
+          <InventoryStep run={run} actionBusy={actionBusy} onSelection={selection} />
         ) : ["completed", "completed_with_errors"].includes(run.status) && run.report.downloads ? (
           <>
             <ReportPanel run={run} />

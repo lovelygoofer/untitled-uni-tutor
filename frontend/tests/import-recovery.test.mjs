@@ -51,12 +51,22 @@ test("cancel, retry and selection actions cannot overlap", async () => {
       }),
   );
   assert.equal(gate.isLocked(), true);
-  assert.deepEqual(await gate.run(async () => { calls += 1; }), { started: false });
+  assert.deepEqual(
+    await gate.run(async () => {
+      calls += 1;
+    }),
+    { started: false },
+  );
   assert.equal(calls, 1);
   resolve("cancelled");
   assert.deepEqual(await first, { started: true, value: "cancelled" });
   assert.equal(gate.isLocked(), false);
-  await assert.rejects(gate.run(async () => { throw new Error("failed"); }), /failed/);
+  await assert.rejects(
+    gate.run(async () => {
+      throw new Error("failed");
+    }),
+    /failed/,
+  );
   assert.equal(gate.isLocked(), false);
 });
 

@@ -6,12 +6,7 @@ import { useEffect, useState } from "react";
 import { CourseDirectory, type DirectoryState } from "@/components/courses/CourseDirectory";
 import { RunStatusPill } from "@/components/courses/ImportWizard";
 import { errorMessage } from "@/lib/api/client";
-import {
-  listCourses,
-  listImports,
-  type Course,
-  type ImportRun,
-} from "@/lib/api/courses";
+import { listCourses, listImports, type Course, type ImportRun } from "@/lib/api/courses";
 import type { CourseSummary } from "@/lib/workspace.mjs";
 import { importAction, visibleImportRuns } from "@/lib/import-recovery.mjs";
 
@@ -71,22 +66,24 @@ export function CourseLibrary({ showImports = true }: { showImports?: boolean })
               Import history unavailable: {importsError}. Refresh this page to try again.
             </p>
           ) : null}
-          {runs && !history.length ? <p className="text-sm text-stone-500">No recent imports.</p> : null}
+          {runs && !history.length ? (
+            <p className="text-sm text-stone-500">No recent imports.</p>
+          ) : null}
           <ul className="space-y-2">
-          {history.map((r) => (
-            <li
-              key={r.id}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/60 px-4 py-3 text-sm"
-            >
-              <span className="truncate text-stone-800">{r.source_url}</span>
-              <span className="flex items-center gap-3">
-                <RunStatusPill status={r.status} />
-                <Link href={`/courses/import?run=${r.id}`} className="underline">
-                  {importAction(r.status)}
-                </Link>
-              </span>
-            </li>
-          ))}
+            {history.map((r) => (
+              <li
+                key={r.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/60 px-4 py-3 text-sm"
+              >
+                <span className="truncate text-stone-800">{r.source_url}</span>
+                <span className="flex items-center gap-3">
+                  <RunStatusPill status={r.status} />
+                  <Link href={`/courses/import?run=${r.id}`} className="underline">
+                    {importAction(r.status)}
+                  </Link>
+                </span>
+              </li>
+            ))}
           </ul>
         </section>
       )}

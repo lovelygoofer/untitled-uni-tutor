@@ -131,8 +131,8 @@ export function AssignmentBoard() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [now, setNow] = useState(0);
-  const gate = useMemo(createMutationGate, []);
-  const requestVersion = useMemo(createRequestVersion, []);
+  const gate = useMemo(() => createMutationGate(), []);
+  const requestVersion = useMemo(() => createRequestVersion(), []);
   const pendingRead = useRef<AbortController | null>(null);
 
   const refresh = useCallback(

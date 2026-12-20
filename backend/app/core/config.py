@@ -85,11 +85,7 @@ class Settings(BaseSettings):
                 host = parsed.hostname
                 authority = f"[{host}]" if host == "::1" else host
                 expected = f"http://{authority}" + (f":{port}" if port is not None else "")
-                if (
-                    host not in {"localhost", "127.0.0.1", "::1"}
-                    or origin != expected
-                    or port == 0
-                ):
+                if host not in {"localhost", "127.0.0.1", "::1"} or origin != expected or port == 0:
                     raise ValueError("not a canonical local origin")
             except ValueError as exc:
                 raise ValueError("APP_CORS_ORIGINS requires explicit local HTTP origins") from exc

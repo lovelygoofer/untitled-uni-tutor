@@ -19,8 +19,7 @@ class LocalSecurityMiddleware:
     def __init__(self, app: ASGIApp, settings: Settings) -> None:
         self.app = app
         self.hosts = {
-            f"{host}:{settings.bind_port}".encode()
-            for host in ("localhost", "127.0.0.1", "[::1]")
+            f"{host}:{settings.bind_port}".encode() for host in ("localhost", "127.0.0.1", "[::1]")
         }
         if settings.bind_port == 80:
             self.hosts.update({b"localhost", b"127.0.0.1", b"[::1]"})

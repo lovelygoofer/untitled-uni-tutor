@@ -28,9 +28,7 @@ def error_client() -> Iterator[TestClient]:
         return {"item_id": item_id}
 
     app.include_router(router)
-    with TestClient(
-        app, base_url="http://localhost:8000", raise_server_exceptions=False
-    ) as client:
+    with TestClient(app, base_url="http://localhost:8000", raise_server_exceptions=False) as client:
         yield client
 
 

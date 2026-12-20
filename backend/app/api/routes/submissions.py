@@ -179,6 +179,15 @@ def delete_draft(submission_id: str, service: Service) -> None:
         raise _error(exc) from exc
 
 
+@router.post("/submission-files/{file_row_id}/extraction")
+def retry_extraction(file_row_id: str, service: Service) -> dict[str, Any]:
+    """Run text extraction again after it was interrupted or failed."""
+    try:
+        return file_json(service.retry_extraction(file_row_id))
+    except SubmissionError as exc:
+        raise _error(exc) from exc
+
+
 @router.get("/submission-files/{file_row_id}/text")
 def get_extracted_text(file_row_id: str, db: Db, extraction: Extraction) -> dict[str, Any]:
     """The text extracted from a submitted file, block by block."""

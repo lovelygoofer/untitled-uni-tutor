@@ -338,6 +338,8 @@ export const removeSubmissionFile = (fileId: string) =>
   apiDelete(`/api/submission-files/${fileId}`);
 export const submitSubmission = (submissionId: string) =>
   apiPost<Submission>(`/api/submissions/${submissionId}/submit`);
+export const retrySubmissionExtraction = (fileId: string) =>
+  apiPost<SubmissionFile>(`/api/submission-files/${fileId}/extraction`);
 export const getSubmissionText = (fileId: string) =>
   apiGet<{ status: string; blocks: { type: string; text: string }[] }>(
     `/api/submission-files/${fileId}/text`,

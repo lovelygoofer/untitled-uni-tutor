@@ -16,6 +16,7 @@ from app.db.session import create_db_engine, get_db
 from app.main import create_app
 from app.models.course import Assignment, Course
 from app.models.stored_file import FileReference, StoredFile
+from app.models.submission import SubmissionFile
 from app.services.extraction.service import ExtractionService, get_extraction_service
 from app.services.files import get_file_store
 from app.services.files.store import FileStore
@@ -78,7 +79,12 @@ def ctx(migrated_database_url: str, tmp_path: Path) -> Iterator[dict]:
     with TestClient(
         app, base_url="http://localhost:8000", raise_server_exceptions=False, headers=HEADERS
     ) as client:
-        yield {"client": client, "assignment_id": assignment_id, "factory": factory}
+        yield {
+            "client": client,
+            "assignment_id": assignment_id,
+            "factory": factory,
+            "settings": settings,
+        }
     engine.dispose()
 
 
@@ -195,3 +201,35 @@ def test_removing_a_course_releases_its_submission_files(ctx):
     with ctx["factory"]() as s:
         assert not list(s.scalars(select(FileReference)))
         assert not list(s.scalars(select(StoredFile)))
+
+
+def test_pending_extraction_is_recovered_after_a_restart(ctx):
+    client, assignment_id, factory = ctx["client"], ctx["assignment_id"], ctx["factory"]
+    draft = client.post(f"/api/assignments/{assignment_id}/submissions", json={}).json()
+    row = upload(client, draft["id"], "answer.pdf", SAMPLE_PDF.read_bytes()).json()
+    # Simulate the app stopping while extraction was still running.
+    with factory() as s, s.begin():
+        stored = s.get(SubmissionFile, row["id"])
+        stored.extraction_status = "pending"
+        stored.extraction_id = None
+        file_id = stored.file_id
+    with factory() as s:
+        sha_before = s.get(StoredFile, file_id).sha256
+
+    # Restart: the lifespan marks the stuck extraction as interrupted.
+    with TestClient(create_app(ctx["settings"]), base_url="http://localhost:8000") as fresh:
+        assert fresh.get("/api/health").status_code == 200
+    listed = client.get(f"/api/assignments/{assignment_id}/submissions").json()
+    status = listed["submissions"][0]["files"][0]["extraction_status"]
+    assert status == "interrupted"
+
+    retried = client.post(f"/api/submission-files/{row['id']}/extraction")
+    assert retried.status_code == 200, retried.text
+    assert retried.json()["extraction_status"] in {"succeeded", "partial"}
+    # Only derived text was redone; the uploaded file is the same.
+    with factory() as s:
+        stored = s.get(SubmissionFile, row["id"])
+        assert stored.file_id == file_id
+        assert s.get(StoredFile, file_id).sha256 == sha_before
+    again = client.post(f"/api/submission-files/{row['id']}/extraction")
+    assert again.status_code == 409

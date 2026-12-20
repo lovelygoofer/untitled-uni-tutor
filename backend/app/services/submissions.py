@@ -28,6 +28,9 @@ from app.services.files.types import FileOwnerRef
 
 logger = logging.getLogger(__name__)
 
+# Extraction states the user can ask to run again.
+RETRYABLE_EXTRACTION = {"interrupted", "failed"}
+
 # Refused by name before anything is stored (file-ingestion §2).
 REFUSED_EXTENSIONS = frozenset(
     {
@@ -250,6 +253,32 @@ class SubmissionService:
                 )
         self._executor.submit(self._run_extraction, row_id, file_id)
 
+    def retry_extraction(self, file_row_id: str) -> SubmissionFile:
+        """Run extraction again for a file whose extraction was interrupted or failed.
+
+        Only the derived text is redone; the uploaded file is never changed.
+        """
+        if self.extract is None:
+            raise SubmissionError("Text extraction is not available.", code="invalid_state")
+        with self.session_factory() as session, session.begin():
+            row = session.get(SubmissionFile, file_row_id)
+            if row is None:
+                raise SubmissionError("File not found.", code="not_found", status_code=404)
+            if row.extraction_status not in RETRYABLE_EXTRACTION:
+                raise SubmissionError(
+                    f"Extraction is {row.extraction_status}; there is nothing to retry.",
+                    code="invalid_state",
+                    status_code=409,
+                )
+            row.extraction_status = "pending"
+            row.extraction_id = None
+            file_id = row.file_id
+        self._schedule(file_row_id, file_id)
+        with self.session_factory() as session:
+            row = session.get(SubmissionFile, file_row_id)
+            assert row is not None
+            return row
+
     def _run_extraction(self, row_id: str, file_id: str) -> None:
         assert self.extract is not None
         try:
@@ -278,3 +307,39 @@ def get_submission_service() -> SubmissionService:
         file_store=get_file_store(),
         extract=lambda file_id: get_extraction_service().extract(file_id),
     )
+
+
+def mark_pending_extractions_interrupted(session_factory: sessionmaker[Session]) -> int:
+    """At startup: extractions that were pending when the app stopped become interrupted.
+
+    Extraction runs in this process only, so a pending row cannot finish after a
+    restart. The uploaded file is untouched; the user can retry the extraction.
+    """
+    with session_factory() as session, session.begin():
+        rows = list(
+            session.scalars(
+                select(SubmissionFile).where(SubmissionFile.extraction_status == "pending")
+            )
+        )
+        for row in rows:
+            row.extraction_status = "interrupted"
+        return len(rows)
+
+
+def recover_submissions_at_startup(settings: Settings) -> int:
+    from app.db.session import create_db_engine
+
+    try:
+        engine = create_db_engine(settings.resolved_database_url)
+    except Exception:  # noqa: BLE001
+        logger.warning("Submission recovery skipped.", exc_info=True)
+        return 0
+    try:
+        return mark_pending_extractions_interrupted(
+            sessionmaker(bind=engine, expire_on_commit=False)
+        )
+    except Exception:  # noqa: BLE001 - e.g. a database that is not migrated yet
+        logger.warning("Submission recovery failed; the app continues.", exc_info=True)
+        return 0
+    finally:
+        engine.dispose()

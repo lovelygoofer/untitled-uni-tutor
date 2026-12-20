@@ -11,6 +11,7 @@ import {
   listSubmissions,
   openDraft,
   removeSubmissionFile,
+  retrySubmissionExtraction,
   submitSubmission,
   uploadSubmissionFile,
   type Submission,
@@ -25,6 +26,7 @@ const EXTRACTION_LABEL: Record<string, string> = {
   empty: "no text found",
   unsupported: "text extraction not supported for this type yet",
   failed: "text extraction failed",
+  interrupted: "text extraction was interrupted when the app stopped",
   rejected: "file could not be read safely",
   not_requested: "stored",
 };
@@ -33,10 +35,12 @@ function FileRow({
   file,
   editable,
   onRemove,
+  onRetry,
 }: {
   file: SubmissionFile;
   editable: boolean;
   onRemove: (id: string) => void;
+  onRetry: (id: string) => void;
 }) {
   const [text, setText] = useState<string | null>(null);
 
@@ -60,6 +64,15 @@ function FileRow({
         {file.extraction_id ? (
           <button type="button" className="text-xs text-stone-500 underline" onClick={showText}>
             Show text
+          </button>
+        ) : null}
+        {["interrupted", "failed"].includes(file.extraction_status) ? (
+          <button
+            type="button"
+            className="text-xs text-stone-700 underline"
+            onClick={() => onRetry(file.id)}
+          >
+            Retry extraction
           </button>
         ) : null}
         {editable ? (
@@ -155,6 +168,7 @@ export function SubmissionPanel({
               file={f}
               editable
               onRemove={(id) => void run(() => removeSubmissionFile(id))}
+              onRetry={(id) => void run(() => retrySubmissionExtraction(id))}
             />
           ))}
         </ul>
@@ -222,7 +236,13 @@ export function SubmissionPanel({
               </p>
               <ul className="divide-y divide-stone-200">
                 {s.files.map((f) => (
-                  <FileRow key={f.id} file={f} editable={false} onRemove={() => undefined} />
+                  <FileRow
+                    key={f.id}
+                    file={f}
+                    editable={false}
+                    onRemove={() => undefined}
+                    onRetry={(id) => void run(() => retrySubmissionExtraction(id))}
+                  />
                 ))}
               </ul>
             </div>

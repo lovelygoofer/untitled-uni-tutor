@@ -10,6 +10,7 @@ import { StatusIndicator, type StatusTone } from "@/components/ui/StatusIndicato
 import { errorMessage } from "@/lib/api/client";
 import {
   createActionLock,
+  createPollConnection,
   createRequestTracker,
   isNotFound,
   searchResultsFor,
@@ -683,6 +684,7 @@ export function ImportWizard() {
   const [resultQuery, setResultQuery] = useState("");
   const restoreTracker = useRef(createRequestTracker());
   const pollTracker = useRef(createRequestTracker());
+  const pollConnection = useRef(createPollConnection());
   const actionLock = useRef(createActionLock());
 
   const showRun = useCallback(
@@ -735,15 +737,11 @@ export function ImportWizard() {
         const updated = await getImport(runId!, controller.signal);
         if (!cancelled && pollTracker.current.isCurrent(token)) {
           setRun(updated);
-          setPollError(null);
+          setPollError(pollConnection.current.recover());
         }
       } catch (error) {
         if (!cancelled && pollTracker.current.isCurrent(token)) {
-          setPollError(
-            "Connection to the importer was lost: " +
-              errorMessage(error) +
-              ". The displayed progress may be out of date.",
-          );
+          setPollError(pollConnection.current.fail(errorMessage(error)));
         }
       } finally {
         if (!cancelled && pollTracker.current.isCurrent(token)) {

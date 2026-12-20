@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   createActionLock,
+  createPollConnection,
   createRequestTracker,
   importAction,
   isNotFound,
@@ -64,4 +65,14 @@ test("stale search results are hidden when query changes", () => {
   assert.equal(searchResultsFor("18.02", "18.01", entries), null);
   assert.equal(searchResultsFor(" 18.01 ", "18.01", entries), entries);
   assert.equal(searchResultsFor("18.01", "18.01", null), null);
+});
+
+test("poll failure remains visible and a successful poll clears it", () => {
+  const connection = createPollConnection();
+  assert.equal(connection.message(), null);
+  const warning = connection.fail("Backend unavailable");
+  assert.match(warning, /Backend unavailable/);
+  assert.match(connection.message(), /progress may be out of date/);
+  assert.equal(connection.recover(), null);
+  assert.equal(connection.message(), null);
 });

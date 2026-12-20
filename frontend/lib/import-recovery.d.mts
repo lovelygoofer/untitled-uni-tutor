@@ -12,3 +12,8 @@ export function createActionLock(): {
 };
 export function searchResultsFor<T>(query: string, resultQuery: string, results: T[] | null): T[] | null;
 export function isNotFound(error: unknown): boolean;
+export function createPollConnection(): {
+  fail(reason: string): string;
+  recover(): null;
+  message(): string | null;
+};

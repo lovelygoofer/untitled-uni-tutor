@@ -210,7 +210,7 @@ A failed or cancelled download therefore leaves the resource **exactly as it was
 - **Restarts:** jobs run in a small in-process worker (section 8). On backend startup, any run still in `acquiring`, `parsing` or `downloading` is marked `interrupted`. Its "Resume" action restarts Phase A from the start (it is cheap with a kept package and safe because it is one transaction) or continues Phase B with the files not yet done.
 
 ## 7. Compliance, safety and politeness
-- **robots.txt:** fetch it at the start of every run (cached for 24 hours) and obey it for our user agent. If it disallows the paths we need, stop the run with that reason.
+- **robots.txt:** fetch it at the start of every run (cached for 24 hours) and obey it for our user agent. If it disallows the paths we need, stop the run with that reason. Per RFC 9309, a 4xx robots.txt (other than 401/403, which we treat as disallow-all) means no rules; a 5xx or an unreachable server means disallow-all until it can be read again (a 5xx result is re-checked after 15 minutes).
 - **Rate limit for Web mode:** at most 1 request per second to `ocw.mit.edu`, one at a time, configurable *only towards slower*. A full Web-mode metadata pass of 18.01SC therefore takes about 40 minutes, and the UI says so before starting. That is exactly why Package mode is preferred.
 - **User agent:** `UntitledUniTutor/<version> (personal local course import)`. No personal contact details (per project privacy rules).
 - **No bypassing.** The importer never sends credentials and never tries to get around `hide_download`. A 401 or 403 makes the resource `unavailable`.

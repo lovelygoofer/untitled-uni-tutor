@@ -45,6 +45,8 @@ MAX_REDIRECTS = 5
 RETRY_DELAYS = (2.0, 8.0, 30.0)
 MAX_RETRY_AFTER = 300.0
 ROBOTS_TTL_SECONDS = 24 * 3600
+# After a 5xx robots.txt (treated as disallow-all), ask again sooner than a day.
+ROBOTS_ERROR_TTL_SECONDS = 15 * 60
 RETRYABLE_STATUS = {429, 500, 502, 503, 504}
 CHUNK_SIZE = 64 * 1024
 
@@ -53,7 +55,7 @@ class FetchError(Exception):
     """A request the policy refused or the server could not satisfy.
 
     ``code`` is stable and shown to the user: ``url_not_allowed``,
-    ``robots_disallowed``, ``private_address``, ``too_many_redirects``,
+    ``robots_disallowed``, ``robots_unreachable``, ``private_address``, ``too_many_redirects``,
     ``too_large``, ``timeout``, ``connection_error``, ``http_<status>``,
     ``invalid_json``.
     """
@@ -253,6 +255,9 @@ class FetchResult:
 class _RobotsEntry:
     parser: urllib.robotparser.RobotFileParser
     fetched_at: float
+    ttl: float = ROBOTS_TTL_SECONDS
+    # True when robots.txt could not be read (5xx): everything is disallowed.
+    unreachable: bool = False
 
 
 @dataclass
@@ -415,20 +420,49 @@ class SafeFetcher:
         host = parts.hostname or ""
         with self._robots_lock:
             entry = self._robots.get(host)
-            if entry is None or self._clock() - entry.fetched_at > ROBOTS_TTL_SECONDS:
-                entry = _RobotsEntry(self._fetch_robots(host), self._clock())
+            if entry is None or self._clock() - entry.fetched_at > entry.ttl:
+                entry = self._fetch_robots(host)
                 self._robots[host] = entry
+        if entry.unreachable:
+            raise FetchError(
+                "robots_unreachable",
+                "The site's robots.txt could not be read, so nothing is fetched from it for now.",
+                url=url,
+            )
         if not entry.parser.can_fetch(USER_AGENT, url):
             raise FetchError("robots_disallowed", "robots.txt does not allow this URL.", url=url)
 
-    def _fetch_robots(self, host: str) -> urllib.robotparser.RobotFileParser:
+    def _fetch_robots(self, host: str) -> _RobotsEntry:
+        """Fetch and parse robots.txt, following RFC 9309's failure rules.
+
+        * 2xx: parsed and obeyed.
+        * 401/403: treated as disallow-all (stricter than the RFC requires).
+        * Other 4xx ("unavailable"): no rules, allow all.
+        * 5xx after retries, or the server cannot be reached: disallow all (fail closed).
+          A 5xx is cached briefly; a connection failure is not cached at all, so the
+          next request asks again.
+        """
         robots_url = f"https://{host}/robots.txt"
         parser = urllib.robotparser.RobotFileParser(robots_url)
-        response = self._send_with_retries(robots_url)
         try:
-            if response.status_code in {401, 403}:
+            response = self._send_with_retries(robots_url)
+        except FetchError as exc:
+            if exc.code not in {"connection_error", "timeout"}:
+                raise  # e.g. private_address: a policy refusal, reported as such
+            raise FetchError(
+                "robots_unreachable",
+                "The site's robots.txt could not be reached, so nothing is fetched from it.",
+                url=robots_url,
+            ) from exc
+        now = self._clock()
+        try:
+            status = response.status_code
+            if status >= 500:
                 parser.disallow_all = True
-            elif response.status_code >= 400 or response.status_code in {301, 302, 303, 307, 308}:
+                return _RobotsEntry(parser, now, ROBOTS_ERROR_TTL_SECONDS, unreachable=True)
+            if status in {401, 403}:
+                parser.disallow_all = True
+            elif status >= 400 or status in {301, 302, 303, 307, 308}:
                 parser.allow_all = True
             else:
                 body = b""
@@ -439,7 +473,7 @@ class SafeFetcher:
                 parser.parse(body.decode("utf-8", "replace").splitlines())
         finally:
             response.close()
-        return parser
+        return _RobotsEntry(parser, now)
 
 
 def _raw_chunks(response: httpx2.Response) -> Iterator[bytes]:

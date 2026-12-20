@@ -258,3 +258,73 @@ def test_retry_after_is_capped():
     assert _retry_after("100000") == 300.0
     assert _retry_after("garbage") is None
     assert _retry_after(None) is None
+
+
+@pytest.mark.parametrize("status", [500, 503])
+def test_robots_server_error_blocks_the_page(status):
+    calls = []
+
+    def handler(request):
+        calls.append(request.url.path)
+        if request.url.path == "/robots.txt":
+            return httpx2.Response(status)
+        return httpx2.Response(200, content=b"ok")
+
+    fetcher, _ = fetcher_for(handler)
+    with pytest.raises(FetchError) as err:
+        fetcher.get("https://ocw.mit.edu/courses/x/", max_bytes=100)
+    assert err.value.code == "robots_unreachable"
+    assert "/courses/x/" not in calls
+    # Cached briefly: a second page does not hammer robots.txt again.
+    before = calls.count("/robots.txt")
+    with pytest.raises(FetchError):
+        fetcher.get("https://ocw.mit.edu/courses/y/", max_bytes=100)
+    assert calls.count("/robots.txt") == before
+
+
+def test_robots_server_error_is_asked_again_after_a_short_wait():
+    now = [0.0]
+    state = {"robots": 503}
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx2.Response(state["robots"])
+        return httpx2.Response(200, content=b"ok")
+
+    fetcher = SafeFetcher(
+        FetcherConfig(),
+        transport=httpx2.MockTransport(handler),
+        sleep=lambda s: None,
+        clock=lambda: now[0],
+    )
+    with pytest.raises(FetchError):
+        fetcher.get("https://ocw.mit.edu/a", max_bytes=100)
+    state["robots"] = 404
+    now[0] += 16 * 60
+    assert fetcher.get("https://ocw.mit.edu/a", max_bytes=100).content == b"ok"
+
+
+def test_robots_unreachable_blocks_the_page():
+    calls = []
+
+    def handler(request):
+        calls.append(request.url.path)
+        if request.url.path == "/robots.txt":
+            raise httpx2.ConnectError("down", request=request)
+        return httpx2.Response(200, content=b"ok")
+
+    fetcher, _ = fetcher_for(handler)
+    with pytest.raises(FetchError) as err:
+        fetcher.get("https://ocw.mit.edu/courses/x/", max_bytes=100)
+    assert err.value.code == "robots_unreachable"
+    assert "/courses/x/" not in calls
+
+
+def test_robots_not_found_allows_the_page():
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx2.Response(404)
+        return httpx2.Response(200, content=b"ok")
+
+    fetcher, _ = fetcher_for(handler)
+    assert fetcher.get("https://ocw.mit.edu/courses/x/", max_bytes=100).content == b"ok"

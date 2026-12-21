@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { errorMessage } from "@/lib/api/client";
 import {
   addTypedAnswer,
+  discardSubmissionDraft,
   formatBytes,
   getSubmissionText,
   listSubmissions,
@@ -19,6 +20,7 @@ import {
 } from "@/lib/api/courses";
 
 import { createMutationGate } from "@/lib/assignments.mjs";
+import { canSubmitAttempt, readWriting, saveWriting, submitLoadedAttempt } from "@/lib/submission-drafts.mjs";
 
 const EXTRACTION_LABEL: Record<string, string> = {
   pending: "reading text…",
@@ -47,13 +49,20 @@ function FileRow({
   onRetry: (id: string) => void;
 }) {
   const [text, setText] = useState<string | null>(null);
+  const [textError, setTextError] = useState<string | null>(null);
+  const [textLoading, setTextLoading] = useState(false);
 
   async function showText() {
+    setTextLoading(true);
+    setTextError(null);
+    setText(null);
     try {
       const result = await getSubmissionText(file.id);
       setText(result.blocks.map((b) => b.text).join("\n") || "(no text)");
     } catch (e) {
-      setText(errorMessage(e));
+      setTextError(errorMessage(e));
+    } finally {
+      setTextLoading(false);
     }
   }
 
@@ -66,7 +75,7 @@ function FileRow({
           {EXTRACTION_LABEL[file.extraction_status] ?? file.extraction_status}
         </span>
         {file.extraction_id ? (
-          <button type="button" className="text-xs text-stone-500 underline" onClick={showText}>
+          <button type="button" className="text-xs text-stone-500 underline" disabled={textLoading} onClick={showText}>
             Show text
           </button>
         ) : null}
@@ -91,6 +100,8 @@ function FileRow({
           </button>
         ) : null}
       </div>
+      {textLoading ? <p role="status">Loading extracted text…</p> : null}
+      {textError ? <p role="alert">{textError}</p> : null}
       {text ? (
         <pre className="mt-1 max-h-48 overflow-auto rounded bg-white p-2 text-xs whitespace-pre-wrap text-stone-700 ring-1 ring-stone-200">
           {text}
@@ -113,6 +124,28 @@ export function SubmissionPanel({
 }) {
   const [submissions, setSubmissions] = useState<Submission[] | null>(null);
   const [typed, setTyped] = useState("");
+  const [writingReady, setWritingReady] = useState(false);
+  const [writingError, setWritingError] = useState<string | null>(null);
+  const [pollAgain, setPollAgain] = useState(false);
+
+  useEffect(() => {
+    try {
+      setTyped(readWriting(window.sessionStorage, assignmentId));
+      setWritingReady(true);
+    } catch (e) {
+      setWritingError(errorMessage(e));
+    }
+  }, [assignmentId]);
+
+  function changeWriting(value: string) {
+    try {
+      saveWriting(window.sessionStorage, assignmentId, value);
+      setTyped(value);
+      setWritingError(null);
+    } catch (e) {
+      setWritingError(errorMessage(e));
+    }
+  }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const gate = useMemo(() => createMutationGate(), []);
@@ -127,6 +160,7 @@ export function SubmissionPanel({
         if (!cancelled) {
           setSubmissions(r.submissions);
           setLoadError(null);
+          setPollAgain(r.submissions.some((s) => s.files.some((f) => f.extraction_status === "pending")));
         }
       })
       .catch((e) => {
@@ -141,18 +175,17 @@ export function SubmissionPanel({
   }, [assignmentId, reloadKey, busy]);
 
   // Text extraction runs in the background; check again until it has finished.
-  const pending = submissions?.some((s) => s.files.some((f) => f.extraction_status === "pending"));
   useEffect(() => {
-    if (!pending || busy) return;
+    if (!pollAgain || busy) return;
     const timer = setTimeout(() => setReloadKey((k) => k + 1), 1500);
     return () => clearTimeout(timer);
-  }, [pending, submissions, busy]);
+  }, [pollAgain, submissions, busy, reloadKey, loadError]);
 
   const draft = submissions?.find((s) => s.status === "draft") ?? null;
   const past = submissions?.filter((s) => s.status !== "draft") ?? [];
 
   async function run(fn: () => Promise<unknown>) {
-    if (disabled || submissions === null || gate.isBusy()) return;
+    if (disabled || !writingReady || submissions === null || gate.isBusy()) return;
     setBusy(true);
     onBusyChange?.(true);
     setError(null);
@@ -208,7 +241,7 @@ export function SubmissionPanel({
             type="file"
             multiple
             className="sr-only"
-            disabled={busy || disabled || submissions === null}
+            disabled={busy || disabled || !writingReady || submissions === null}
             onChange={(e) => {
               onFiles(e.target.files);
               e.target.value = "";
@@ -219,21 +252,21 @@ export function SubmissionPanel({
       <label className="mt-2 block text-xs text-stone-600">
         <span className="block">Or type your answer (Markdown, LaTeX allowed)</span>
         <textarea
-          disabled={busy || disabled || submissions === null}
+          disabled={busy || disabled || !writingReady || submissions === null}
           value={typed}
-          onChange={(e) => setTyped(e.target.value)}
+          onChange={(e) => changeWriting(e.target.value)}
           rows={3}
           className="mt-1 w-full rounded border border-stone-300 bg-white px-2 py-1 font-mono text-xs"
         />
       </label>
       <div className="mt-2 flex flex-wrap gap-2">
         <Button
-          disabled={busy || disabled || submissions === null || !typed.trim()}
+          disabled={busy || disabled || !writingReady || submissions === null || !typed.trim()}
           onClick={() =>
             void run(async () => {
               const d = await ensureDraft();
               await addTypedAnswer(d.id, typed);
-              setTyped("");
+              changeWriting("");
             })
           }
         >
@@ -241,11 +274,10 @@ export function SubmissionPanel({
         </Button>
         {draft ? (
           <Button
-            disabled={busy || disabled || !draft.files.length}
+            disabled={busy || disabled || !writingReady || !canSubmitAttempt(draft, typed)}
             onClick={() =>
               void run(async () => {
-                await submitSubmission(draft.id);
-                await onSubmitted();
+                await submitLoadedAttempt(draft, typed, submitSubmission, onSubmitted);
               })
             }
           >
@@ -254,6 +286,24 @@ export function SubmissionPanel({
         ) : null}
         {busy ? <span className="text-xs text-stone-500">Working…</span> : null}
       </div>
+      {typed.trim() ? (
+        <div role="status" className="text-xs text-stone-700">
+          Unadded answer: add it before submitting, or explicitly discard it. Writing is kept in this browser tab across reloads.
+          <Button disabled={busy || disabled} onClick={() => {
+            if (window.confirm("Discard the unadded typed answer?")) changeWriting("");
+          }}>Discard unadded answer</Button>
+        </div>
+      ) : null}
+      {writingError ? <p role="alert">Writing storage unavailable: {writingError}</p> : null}
+      {draft ? (
+        <Button disabled={busy || disabled || !writingReady || Boolean(typed.trim())} onClick={() => {
+          if (window.confirm("Discard this draft and its attached files? Submitted attempts are not affected.")) {
+            void run(() => discardSubmissionDraft(draft.id));
+          }
+        }}>Discard draft</Button>
+      ) : null}
+      <Button disabled={busy || disabled} onClick={() => setReloadKey((k) => k + 1)}>Refresh submissions and extraction</Button>
+      {submissions === null && !loadError && !busy ? <p role="status">Loading submissions…</p> : null}
       {loadError ? (
         <>
           {" "}

@@ -20,7 +20,7 @@ import {
 } from "@/lib/api/courses";
 
 import { createMutationGate } from "@/lib/assignments.mjs";
-import { canSubmitAttempt, readWriting, saveWriting, submitLoadedAttempt } from "@/lib/submission-drafts.mjs";
+import { canSubmitAttempt, initializeWriting, writeEditor, submitLoadedAttempt, pollDelay, discardAndReload } from "@/lib/submission-drafts.mjs";
 
 const EXTRACTION_LABEL: Record<string, string> = {
   pending: "reading text…",
@@ -111,40 +111,32 @@ function FileRow({
   );
 }
 
-export function SubmissionPanel({
-  assignmentId,
-  onSubmitted,
-  disabled = false,
-  onBusyChange,
-}: {
+type PanelProps = {
   assignmentId: string;
   onSubmitted: () => Promise<void>;
   disabled?: boolean;
   onBusyChange?: (busy: boolean) => void;
-}) {
-  const [submissions, setSubmissions] = useState<Submission[] | null>(null);
-  const [typed, setTyped] = useState("");
-  const [writingReady, setWritingReady] = useState(false);
-  const [writingError, setWritingError] = useState<string | null>(null);
-  const [pollAgain, setPollAgain] = useState(false);
+};
 
-  useEffect(() => {
-    try {
-      setTyped(readWriting(window.sessionStorage, assignmentId));
-      setWritingReady(true);
-    } catch (e) {
-      setWritingError(errorMessage(e));
-    }
-  }, [assignmentId]);
+export function SubmissionPanel(props: PanelProps) {
+  return <AssignmentSubmissionPanel key={props.assignmentId} {...props} />;
+}
+
+function AssignmentSubmissionPanel({
+  assignmentId,
+  onSubmitted,
+  disabled = false,
+  onBusyChange,
+}: PanelProps) {
+  const [submissions, setSubmissions] = useState<Submission[] | null>(null);
+  const [writing, setWriting] = useState(() => initializeWriting(() => window.sessionStorage, assignmentId));
+  const typed = writing.text;
+  const writingReady = writing.error === null;
+  const [pollAgain, setPollAgain] = useState(false);
+  const [reading, setReading] = useState(false);
 
   function changeWriting(value: string) {
-    try {
-      saveWriting(window.sessionStorage, assignmentId, value);
-      setTyped(value);
-      setWritingError(null);
-    } catch (e) {
-      setWritingError(errorMessage(e));
-    }
+    setWriting(writeEditor(() => window.sessionStorage, assignmentId, writing, value));
   }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -155,7 +147,10 @@ export function SubmissionPanel({
   useEffect(() => {
     if (busy) return;
     let cancelled = false;
-    listSubmissions(assignmentId)
+    Promise.resolve().then(() => {
+      if (!cancelled) setReading(true);
+      return listSubmissions(assignmentId);
+    })
       .then((r) => {
         if (!cancelled) {
           setSubmissions(r.submissions);
@@ -168,7 +163,8 @@ export function SubmissionPanel({
           setSubmissions(null);
           setLoadError(errorMessage(e));
         }
-      });
+      })
+      .finally(() => { if (!cancelled) setReading(false); });
     return () => {
       cancelled = true;
     };
@@ -176,16 +172,17 @@ export function SubmissionPanel({
 
   // Text extraction runs in the background; check again until it has finished.
   useEffect(() => {
-    if (!pollAgain || busy) return;
-    const timer = setTimeout(() => setReloadKey((k) => k + 1), 1500);
+    const delay = pollDelay(pollAgain, busy || reading, Boolean(loadError));
+    if (delay === null) return;
+    const timer = setTimeout(() => setReloadKey((k) => k + 1), delay);
     return () => clearTimeout(timer);
-  }, [pollAgain, submissions, busy, reloadKey, loadError]);
+  }, [pollAgain, submissions, busy, reading, reloadKey, loadError]);
 
   const draft = submissions?.find((s) => s.status === "draft") ?? null;
   const past = submissions?.filter((s) => s.status !== "draft") ?? [];
 
   async function run(fn: () => Promise<unknown>) {
-    if (disabled || !writingReady || submissions === null || gate.isBusy()) return;
+    if (disabled || reading || !writingReady || submissions === null || gate.isBusy()) return;
     setBusy(true);
     onBusyChange?.(true);
     setError(null);
@@ -227,7 +224,7 @@ export function SubmissionPanel({
               key={f.id}
               file={f}
               editable
-              disabled={busy || disabled}
+              disabled={busy || reading || disabled}
               onRemove={(id) => void run(() => removeSubmissionFile(id))}
               onRetry={(id) => void run(() => retrySubmissionExtraction(id))}
             />
@@ -241,7 +238,7 @@ export function SubmissionPanel({
             type="file"
             multiple
             className="sr-only"
-            disabled={busy || disabled || !writingReady || submissions === null}
+            disabled={busy || reading || disabled || !writingReady || submissions === null}
             onChange={(e) => {
               onFiles(e.target.files);
               e.target.value = "";
@@ -252,7 +249,7 @@ export function SubmissionPanel({
       <label className="mt-2 block text-xs text-stone-600">
         <span className="block">Or type your answer (Markdown, LaTeX allowed)</span>
         <textarea
-          disabled={busy || disabled || !writingReady || submissions === null}
+          disabled={busy || reading || disabled || !writingReady || submissions === null}
           value={typed}
           onChange={(e) => changeWriting(e.target.value)}
           rows={3}
@@ -261,7 +258,7 @@ export function SubmissionPanel({
       </label>
       <div className="mt-2 flex flex-wrap gap-2">
         <Button
-          disabled={busy || disabled || !writingReady || submissions === null || !typed.trim()}
+          disabled={busy || reading || disabled || !writingReady || submissions === null || !typed.trim()}
           onClick={() =>
             void run(async () => {
               const d = await ensureDraft();
@@ -274,7 +271,7 @@ export function SubmissionPanel({
         </Button>
         {draft ? (
           <Button
-            disabled={busy || disabled || !writingReady || !canSubmitAttempt(draft, typed)}
+            disabled={busy || reading || disabled || !writingReady || !canSubmitAttempt(draft, typed)}
             onClick={() =>
               void run(async () => {
                 await submitLoadedAttempt(draft, typed, submitSubmission, onSubmitted);
@@ -288,17 +285,24 @@ export function SubmissionPanel({
       </div>
       {typed.trim() ? (
         <div role="status" className="text-xs text-stone-700">
-          Unadded answer: add it before submitting, or explicitly discard it. Writing is kept in this browser tab across reloads.
+          Unadded answer: add it before submitting, or explicitly discard it. {writingReady ? "Writing is kept in this browser tab across reloads." : "Writing could not be saved. Copy it before leaving."}
           <Button disabled={busy || disabled} onClick={() => {
             if (window.confirm("Discard the unadded typed answer?")) changeWriting("");
           }}>Discard unadded answer</Button>
         </div>
       ) : null}
-      {writingError ? <p role="alert">Writing storage unavailable: {writingError}</p> : null}
+      {writing.error ? (
+        <div role="alert">
+          Writing storage unavailable: {writing.error}. Copy any visible answer before leaving.
+          <Button onClick={() => setWriting(writing.initialized ? writeEditor(() => window.sessionStorage, assignmentId, writing, typed) : initializeWriting(() => window.sessionStorage, assignmentId))}>Retry writing storage</Button>
+        </div>
+      ) : null}
       {draft ? (
-        <Button disabled={busy || disabled || !writingReady || Boolean(typed.trim())} onClick={() => {
+        <Button disabled={busy || reading || disabled || !writingReady || Boolean(typed.trim())} onClick={() => {
           if (window.confirm("Discard this draft and its attached files? Submitted attempts are not affected.")) {
-            void run(() => discardSubmissionDraft(draft.id));
+            void run(async () => {
+              await discardAndReload(draft.id, discardSubmissionDraft, () => listSubmissions(assignmentId));
+            });
           }
         }}>Discard draft</Button>
       ) : null}

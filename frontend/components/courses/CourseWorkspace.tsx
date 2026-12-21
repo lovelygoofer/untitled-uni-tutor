@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
 import { AssignmentTable } from "@/components/courses/AssignmentTable";
 import { RunStatusPill } from "@/components/courses/ImportWizard";
+import { ResourceAccess } from "@/components/courses/ResourceAccess";
 import { Button } from "@/components/ui/Button";
 import { Panel } from "@/components/ui/Panel";
 import { errorMessage } from "@/lib/api/client";
@@ -13,12 +14,10 @@ import {
   categoryLabel,
   createAssignment,
   deleteCourse,
-  formatBytes,
   getCourse,
   getCourseResources,
   patchSyllabusItem,
   refreshCourse,
-  resourceFileUrl,
   type Assignment,
   type CourseWorkspace as Workspace,
   type Resource,
@@ -26,6 +25,7 @@ import {
 } from "@/lib/api/courses";
 import { createMutationGate } from "@/lib/assignments.mjs";
 import { updateCoursework, replaceRecord } from "@/lib/coursework.mjs";
+import { deadlineTarget } from "@/lib/dashboard.mjs";
 import { safeSourceUrl, sections } from "@/lib/workspace.mjs";
 
 type Tab = (typeof sections)[number]["id"];
@@ -89,28 +89,13 @@ function SourceLink({
 }
 
 function ResourceRow({ r }: { r: Resource }) {
-  const downloaded = r.download_status === "downloaded" && r.file_id;
   return (
     <li className="flex flex-wrap items-baseline justify-between gap-2 py-1.5 text-sm">
       <span className="min-w-0">
-        {downloaded ? (
-          <a
-            href={resourceFileUrl(r.id)}
-            target="_blank"
-            rel="noreferrer noopener"
-            className="font-medium text-stone-900 underline"
-          >
-            {r.title}
-          </a>
-        ) : (
-          <SourceLink href={r.original_url} className="text-stone-800 hover:underline">
-            {r.title}
-          </SourceLink>
-        )}
+        <ResourceAccess resource={r} label={r.title} />
         <span className="ml-2 text-xs text-stone-500">
           {categoryLabel(r.category)}
-          {downloaded ? ` · saved ${formatBytes(r.size_bytes)}` : " · link"}
-          {r.external_urls.youtube ? (
+          {safeSourceUrl(r.external_urls.youtube) ? (
             <>
               {" · "}
               <SourceLink href={r.external_urls.youtube} className="underline">
@@ -219,9 +204,9 @@ function SyllabusRow({
               ))}
             </ul>
           ) : null}
-          {item.source_url ? (
+          {safeSourceUrl(item.source_url) ? (
             <a
-              href={item.source_url}
+              href={safeSourceUrl(item.source_url)!}
               target="_blank"
               rel="noreferrer noopener"
               className="mt-2 inline-block text-xs text-stone-500 underline"
@@ -306,12 +291,18 @@ function NewAssignmentForm({
   );
 }
 
-export function CourseWorkspace({ courseId }: { courseId: string }) {
+export function CourseWorkspace({
+  courseId,
+  assignmentId = null,
+}: {
+  courseId: string;
+  assignmentId?: string | null;
+}) {
   const router = useRouter();
   const [course, setCourse] = useState<Workspace | null>(null);
   const [resources, setResources] = useState<Resource[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>("overview");
+  const [tab, setTab] = useState<Tab>(assignmentId ? "assignments" : "overview");
   const [busy, setBusy] = useState(false);
 
   function updateAssignments(update: (previous: Assignment[]) => Assignment[]) {
@@ -397,9 +388,12 @@ export function CourseWorkspace({ courseId }: { courseId: string }) {
 
   if (error && !course) {
     return (
-      <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
-        {error}
-      </p>
+      <div role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
+        Course unavailable: {error}{" "}
+        <Link href="/courses" className="underline">
+          Return to My Courses
+        </Link>
+      </div>
     );
   }
   if (!course) return <p className="text-sm text-stone-500">Loading course…</p>;
@@ -557,9 +551,20 @@ export function CourseWorkspace({ courseId }: { courseId: string }) {
               OCW courses do not publish due dates, so none are invented. Set your own deadlines;
               solutions stay hidden until you reveal them.
             </p>
+            {deadlineTarget(course.assignments, assignmentId) === "missing" ? (
+              <p role="alert">
+                This assignment is no longer available. Other assignments are shown below.
+              </p>
+            ) : null}
             {course.assignments.length ? (
               <AssignmentTable
-                assignments={course.assignments}
+                assignments={
+                  assignmentId
+                    ? [...course.assignments].sort(
+                        (a, b) => Number(b.id === assignmentId) - Number(a.id === assignmentId),
+                      )
+                    : course.assignments
+                }
                 resources={resources}
                 onChange={updateAssignments}
               />
@@ -591,5 +596,12 @@ export function CourseWorkspace({ courseId }: { courseId: string }) {
 /** Reads the course id from the address (``/courses/<id>``). */
 export function CourseWorkspaceRoute() {
   const params = useParams<{ courseId: string }>();
-  return <CourseWorkspace key={params.courseId} courseId={params.courseId} />;
+  const assignmentId = useSearchParams().get("assignment");
+  return (
+    <CourseWorkspace
+      key={params.courseId + ":" + (assignmentId ?? "")}
+      courseId={params.courseId}
+      assignmentId={assignmentId}
+    />
+  );
 }

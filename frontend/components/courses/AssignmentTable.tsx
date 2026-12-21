@@ -4,13 +4,13 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 
 import { SubmissionPanel } from "@/components/courses/SubmissionPanel";
+import { ResourceAccess } from "@/components/courses/ResourceAccess";
 import { Button } from "@/components/ui/Button";
 import { errorMessage } from "@/lib/api/client";
 import {
   deleteAssignment,
   getCourse,
   patchAssignment,
-  resourceFileUrl,
   type Assignment,
   type CompletionStatus,
   type Resource,
@@ -41,13 +41,7 @@ export function deadlineTone(a: Assignment): string {
 
 function ResourceLink({ resource, label }: { resource?: Resource; label: string }) {
   if (!resource) return null;
-  const href = resource.file_id ? resourceFileUrl(resource.id) : (resource.original_url ?? "#");
-  return (
-    <a href={href} target="_blank" rel="noreferrer noopener" className="underline">
-      {label}
-      {resource.file_id ? "" : " (source)"}
-    </a>
-  );
+  return <ResourceAccess resource={resource} label={label} />;
 }
 
 function Row({

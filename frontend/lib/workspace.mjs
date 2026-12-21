@@ -18,6 +18,7 @@ export function courseHref(id) {
 }
 
 export function safeSourceUrl(value) {
+  if (typeof value !== "string" || !/^https?:\/\//i.test(value)) return null;
   try {
     const url = new URL(value);
     return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password
@@ -35,4 +36,33 @@ export function filterCourses(courses, query) {
       (value ?? "").toLowerCase().includes(needle),
     ),
   );
+}
+
+export function resourceAccess(resource) {
+  if (resource.download_status === "downloaded" && resource.file_id) {
+    return { kind: "local", href: null, label: "Saved locally" };
+  }
+  const href = safeSourceUrl(resource.original_url);
+  const reason = resource.download_error || resource.proposal_reason;
+  const status = resource.download_status;
+  if (status === "unavailable" || status === "failed" || status === "downloaded") {
+    return {
+      kind: "unavailable",
+      href,
+      label:
+        (status === "unavailable" ? "Unavailable at source" : "Local file unavailable") +
+        (reason ? ": " + reason : ""),
+    };
+  }
+  if (!href)
+    return {
+      kind: "none",
+      href: null,
+      label: "No usable source URL" + (reason ? ": " + reason : ""),
+    };
+  return {
+    kind: "external",
+    href,
+    label: "External source · not saved locally" + (reason ? ": " + reason : ""),
+  };
 }

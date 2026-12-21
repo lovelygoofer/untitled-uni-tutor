@@ -1,22 +1,40 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { canSubmitAttempt, readWriting, saveWriting, submitLoadedAttempt } from "../lib/submission-drafts.mjs";
+import {
+  canSubmitAttempt,
+  readWriting,
+  saveWriting,
+  submitLoadedAttempt,
+} from "../lib/submission-drafts.mjs";
 import { submittedAssignment } from "../lib/coursework.mjs";
 
 test("mixed file and unadded answer cannot submit; explicit add permits exact file list", async () => {
   const draft = { id: "draft", files: [{ id: "upload" }] };
   assert.equal(canSubmitAttempt(null, ""), false);
   await assert.rejects(
-    submitLoadedAttempt(draft, "solution", () => assert.fail("omitted answer"), () => {}),
+    submitLoadedAttempt(
+      draft,
+      "solution",
+      () => assert.fail("omitted answer"),
+      () => {},
+    ),
     /Add or discard/,
   );
   draft.files.push({ id: "typed" });
   const saved = { ...draft, status: "submitted" };
-  const result = await submitLoadedAttempt(draft, "", async (id) => {
-    assert.equal(id, draft.id);
-    return saved;
-  }, async () => {});
-  assert.deepEqual(result.files.map((file) => file.id), ["upload", "typed"]);
+  const result = await submitLoadedAttempt(
+    draft,
+    "",
+    async (id) => {
+      assert.equal(id, draft.id);
+      return saved;
+    },
+    async () => {},
+  );
+  assert.deepEqual(
+    result.files.map((file) => file.id),
+    ["upload", "typed"],
+  );
 });
 
 test("unadded writing survives remount and stays isolated by assignment", () => {
@@ -37,15 +55,22 @@ test("submission refresh uses skipped status and null timestamp from backend", a
   const row = { id: "a", course_id: "c", completion_status: "skipped", completed_at: null };
   const draft = { id: "d", files: [{ id: "f" }] };
   let refreshed;
-  await submitLoadedAttempt(draft, "", async () => ({ ...draft, status: "submitted" }), async () => {
-    refreshed = await submittedAssignment(row, async () => ({ assignments: [row] }));
-  });
+  await submitLoadedAttempt(
+    draft,
+    "",
+    async () => ({ ...draft, status: "submitted" }),
+    async () => {
+      refreshed = await submittedAssignment(row, async () => ({ assignments: [row] }));
+    },
+  );
   assert.equal(refreshed, row);
 });
 
 test("storage failure retains the latest visible text and reports failure", async () => {
   const { initializeWriting, writeEditor } = await import("../lib/submission-drafts.mjs");
-  const unavailable = () => { throw new Error("blocked"); };
+  const unavailable = () => {
+    throw new Error("blocked");
+  };
   const initial = initializeWriting(unavailable, "a");
   assert.equal(initial.initialized, false);
   assert.match(initial.error, /blocked/);
@@ -56,7 +81,7 @@ test("storage failure retains the latest visible text and reports failure", asyn
 
 test("assignment initialization reads only its own storage key", async () => {
   const { initializeWriting } = await import("../lib/submission-drafts.mjs");
-  const storage = { getItem: (key) => key.endsWith(":a") ? "A answer" : null };
+  const storage = { getItem: (key) => (key.endsWith(":a") ? "A answer" : null) };
   assert.equal(initializeWriting(() => storage, "a").text, "A answer");
   assert.equal(initializeWriting(() => storage, "b").text, "");
 });
@@ -64,13 +89,17 @@ test("assignment initialization reads only its own storage key", async () => {
 test("discard reloads authoritative attempts after deletion", async () => {
   const { discardAndReload } = await import("../lib/submission-drafts.mjs");
   let deleted = false;
-  const result = await discardAndReload("draft", async (id) => {
-    assert.equal(id, "draft");
-    deleted = true;
-  }, async () => {
-    assert.equal(deleted, true);
-    return { submissions: [{ id: "submitted" }] };
-  });
+  const result = await discardAndReload(
+    "draft",
+    async (id) => {
+      assert.equal(id, "draft");
+      deleted = true;
+    },
+    async () => {
+      assert.equal(deleted, true);
+      return { submissions: [{ id: "submitted" }] };
+    },
+  );
   assert.deepEqual(result.submissions, [{ id: "submitted" }]);
 });
 

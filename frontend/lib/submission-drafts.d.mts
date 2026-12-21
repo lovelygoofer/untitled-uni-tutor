@@ -13,6 +13,15 @@ export function submitLoadedAttempt(
 
 export type WritingState = { text: string; initialized: boolean; error: string | null };
 export function initializeWriting(storage: () => Storage, assignmentId: string): WritingState;
-export function writeEditor(storage: () => Storage, assignmentId: string, previous: WritingState, text: string): WritingState;
+export function writeEditor(
+  storage: () => Storage,
+  assignmentId: string,
+  previous: WritingState,
+  text: string,
+): WritingState;
 export function pollDelay(pending: boolean, busy: boolean, failed: boolean): number | null;
-export function discardAndReload(id: string, discard: (id: string) => Promise<unknown>, reload: () => Promise<{ submissions: Submission[] }>): Promise<{ submissions: Submission[] }>;
+export function discardAndReload(
+  id: string,
+  discard: (id: string) => Promise<unknown>,
+  reload: () => Promise<{ submissions: Submission[] }>,
+): Promise<{ submissions: Submission[] }>;

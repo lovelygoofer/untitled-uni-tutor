@@ -20,7 +20,14 @@ import {
 } from "@/lib/api/courses";
 
 import { createMutationGate } from "@/lib/assignments.mjs";
-import { canSubmitAttempt, initializeWriting, writeEditor, submitLoadedAttempt, pollDelay, discardAndReload } from "@/lib/submission-drafts.mjs";
+import {
+  canSubmitAttempt,
+  initializeWriting,
+  writeEditor,
+  submitLoadedAttempt,
+  pollDelay,
+  discardAndReload,
+} from "@/lib/submission-drafts.mjs";
 
 const EXTRACTION_LABEL: Record<string, string> = {
   pending: "reading text…",
@@ -75,7 +82,12 @@ function FileRow({
           {EXTRACTION_LABEL[file.extraction_status] ?? file.extraction_status}
         </span>
         {file.extraction_id ? (
-          <button type="button" className="text-xs text-stone-500 underline" disabled={textLoading} onClick={showText}>
+          <button
+            type="button"
+            className="text-xs text-stone-500 underline"
+            disabled={textLoading}
+            onClick={showText}
+          >
             Show text
           </button>
         ) : null}
@@ -129,7 +141,9 @@ function AssignmentSubmissionPanel({
   onBusyChange,
 }: PanelProps) {
   const [submissions, setSubmissions] = useState<Submission[] | null>(null);
-  const [writing, setWriting] = useState(() => initializeWriting(() => window.sessionStorage, assignmentId));
+  const [writing, setWriting] = useState(() =>
+    initializeWriting(() => window.sessionStorage, assignmentId),
+  );
   const typed = writing.text;
   const writingReady = writing.error === null;
   const [pollAgain, setPollAgain] = useState(false);
@@ -147,15 +161,18 @@ function AssignmentSubmissionPanel({
   useEffect(() => {
     if (busy) return;
     let cancelled = false;
-    Promise.resolve().then(() => {
-      if (!cancelled) setReading(true);
-      return listSubmissions(assignmentId);
-    })
+    Promise.resolve()
+      .then(() => {
+        if (!cancelled) setReading(true);
+        return listSubmissions(assignmentId);
+      })
       .then((r) => {
         if (!cancelled) {
           setSubmissions(r.submissions);
           setLoadError(null);
-          setPollAgain(r.submissions.some((s) => s.files.some((f) => f.extraction_status === "pending")));
+          setPollAgain(
+            r.submissions.some((s) => s.files.some((f) => f.extraction_status === "pending")),
+          );
         }
       })
       .catch((e) => {
@@ -164,7 +181,9 @@ function AssignmentSubmissionPanel({
           setLoadError(errorMessage(e));
         }
       })
-      .finally(() => { if (!cancelled) setReading(false); });
+      .finally(() => {
+        if (!cancelled) setReading(false);
+      });
     return () => {
       cancelled = true;
     };
@@ -258,7 +277,9 @@ function AssignmentSubmissionPanel({
       </label>
       <div className="mt-2 flex flex-wrap gap-2">
         <Button
-          disabled={busy || reading || disabled || !writingReady || submissions === null || !typed.trim()}
+          disabled={
+            busy || reading || disabled || !writingReady || submissions === null || !typed.trim()
+          }
           onClick={() =>
             void run(async () => {
               const d = await ensureDraft();
@@ -271,7 +292,9 @@ function AssignmentSubmissionPanel({
         </Button>
         {draft ? (
           <Button
-            disabled={busy || reading || disabled || !writingReady || !canSubmitAttempt(draft, typed)}
+            disabled={
+              busy || reading || disabled || !writingReady || !canSubmitAttempt(draft, typed)
+            }
             onClick={() =>
               void run(async () => {
                 await submitLoadedAttempt(draft, typed, submitSubmission, onSubmitted);
@@ -285,29 +308,62 @@ function AssignmentSubmissionPanel({
       </div>
       {typed.trim() ? (
         <div role="status" className="text-xs text-stone-700">
-          Unadded answer: add it before submitting, or explicitly discard it. {writingReady ? "Writing is kept in this browser tab across reloads." : "Writing could not be saved. Copy it before leaving."}
-          <Button disabled={busy || disabled} onClick={() => {
-            if (window.confirm("Discard the unadded typed answer?")) changeWriting("");
-          }}>Discard unadded answer</Button>
+          Unadded answer: add it before submitting, or explicitly discard it.{" "}
+          {writingReady
+            ? "Writing is kept in this browser tab across reloads."
+            : "Writing could not be saved. Copy it before leaving."}
+          <Button
+            disabled={busy || disabled}
+            onClick={() => {
+              if (window.confirm("Discard the unadded typed answer?")) changeWriting("");
+            }}
+          >
+            Discard unadded answer
+          </Button>
         </div>
       ) : null}
       {writing.error ? (
         <div role="alert">
           Writing storage unavailable: {writing.error}. Copy any visible answer before leaving.
-          <Button onClick={() => setWriting(writing.initialized ? writeEditor(() => window.sessionStorage, assignmentId, writing, typed) : initializeWriting(() => window.sessionStorage, assignmentId))}>Retry writing storage</Button>
+          <Button
+            onClick={() =>
+              setWriting(
+                writing.initialized
+                  ? writeEditor(() => window.sessionStorage, assignmentId, writing, typed)
+                  : initializeWriting(() => window.sessionStorage, assignmentId),
+              )
+            }
+          >
+            Retry writing storage
+          </Button>
         </div>
       ) : null}
       {draft ? (
-        <Button disabled={busy || reading || disabled || !writingReady || Boolean(typed.trim())} onClick={() => {
-          if (window.confirm("Discard this draft and its attached files? Submitted attempts are not affected.")) {
-            void run(async () => {
-              await discardAndReload(draft.id, discardSubmissionDraft, () => listSubmissions(assignmentId));
-            });
-          }
-        }}>Discard draft</Button>
+        <Button
+          disabled={busy || reading || disabled || !writingReady || Boolean(typed.trim())}
+          onClick={() => {
+            if (
+              window.confirm(
+                "Discard this draft and its attached files? Submitted attempts are not affected.",
+              )
+            ) {
+              void run(async () => {
+                await discardAndReload(draft.id, discardSubmissionDraft, () =>
+                  listSubmissions(assignmentId),
+                );
+              });
+            }
+          }}
+        >
+          Discard draft
+        </Button>
       ) : null}
-      <Button disabled={busy || disabled} onClick={() => setReloadKey((k) => k + 1)}>Refresh submissions and extraction</Button>
-      {submissions === null && !loadError && !busy ? <p role="status">Loading submissions…</p> : null}
+      <Button disabled={busy || disabled} onClick={() => setReloadKey((k) => k + 1)}>
+        Refresh submissions and extraction
+      </Button>
+      {submissions === null && !loadError && !busy ? (
+        <p role="status">Loading submissions…</p>
+      ) : null}
       {loadError ? (
         <>
           {" "}

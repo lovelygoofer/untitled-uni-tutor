@@ -191,7 +191,10 @@ test("syllabus date and status edits preserve active totals and historical rows 
       course.syllabus.map((row) => row.id),
       ["a", "b", "c", "d", "e"],
     );
-    assert.equal(course.syllabus.find((row) => row.id === id), saved);
+    assert.equal(
+      course.syllabus.find((row) => row.id === id),
+      saved,
+    );
     course = JSON.parse(JSON.stringify(reloaded));
   }
   edit("a", { personal_scheduled_date: "2027-01-02" }, 1);

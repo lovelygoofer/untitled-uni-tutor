@@ -1,0 +1,24 @@
+name: Temporary issue 46 verification
+on:
+  push:
+    branches: [fix/issue-46-dashboard-resource-links]
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - working-directory: frontend
+        run: |
+          npm ci
+          files="components/courses/StudyOverview.tsx components/courses/ResourceAccess.tsx components/courses/AssignmentTable.tsx components/courses/ImportWizard.tsx components/courses/CourseWorkspace.tsx lib/dashboard.mjs lib/dashboard.d.mts lib/workspace.mjs lib/workspace.d.mts tests/dashboard.test.mjs"
+          npx prettier --write $files
+          for f in $files; do
+            echo "FORMATTED:$f"
+            base64 -w0 "$f"
+            echo
+          done
+          npm test
+          npm run check

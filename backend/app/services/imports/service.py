@@ -42,6 +42,8 @@ logger = logging.getLogger(__name__)
 ACTIVE_STATUSES = {"pending", "acquiring", "parsing", "downloading"}
 RESUMABLE_STATUSES = {"failed", "interrupted", "cancelled", "completed_with_errors"}
 DOWNLOADABLE_RIGHTS = {"open_license", "provider_permitted"}
+# Download outcomes that stay visible, with a retry path, until resolved.
+UNRESOLVED_STATES = {"failed", "unavailable"}
 
 
 class ImportError_(Exception):
@@ -79,7 +81,63 @@ def proposed_action(resource: Resource, *, course_hides: bool, max_bytes: int) -
         return Proposal("link", f"File is hosted on {host}; kept as a link.")
     if resource.expected_size_bytes and resource.expected_size_bytes > max_bytes:
         return Proposal("link", "Larger than the per-file download limit.")
+    if resource.download_status in UNRESOLVED_STATES:
+        return Proposal("download", _unresolved_reason(resource))
     return Proposal("download", None)
+
+
+def _unresolved_reason(resource: Resource) -> str:
+    what = "Unavailable at source" if resource.download_status == "unavailable" else "Failed"
+    detail = f" ({resource.download_error})" if resource.download_error else ""
+    return f"{what} on the last attempt{detail}; select it to try again."
+
+
+def inventory_states(resources: list[Resource]) -> dict[str, int]:
+    """Every current inventory row counted exactly once by its stored state.
+
+    Rows removed upstream are reported separately and are not part of ``total``.
+    """
+    states = dict.fromkeys(
+        ("saved", "link_only", "unavailable", "failed", "selected", "not_selected"), 0
+    )
+    removed = 0
+    for r in resources:
+        if r.removed_upstream:
+            removed += 1
+            continue
+        states[_state_of(r)] += 1
+    states["total"] = sum(states.values())
+    states["removed_upstream"] = removed
+    return states
+
+
+def _state_of(r: Resource) -> str:
+    status = r.download_status
+    if r.file_id and status in {"downloaded", "downloading"}:
+        return "saved"
+    if status in UNRESOLVED_STATES:
+        return status
+    if status == "link_only":
+        return "link_only"
+    if status in {"selected", "downloading"}:
+        return "selected"
+    return "not_selected"  # discovered, skipped
+
+
+def unresolved_rows(resources: list[Resource], attempted: set[str]) -> list[dict[str, Any]]:
+    """Failed and unavailable resources, marked as from this run or from an earlier one."""
+    return [
+        {
+            "resource_id": r.id,
+            "title": r.title,
+            "status": r.download_status,
+            "reason": r.download_error,
+            "url": r.original_url,
+            "since": "this_run" if r.id in attempted else "earlier",
+        }
+        for r in resources
+        if not r.removed_upstream and r.download_status in UNRESOLVED_STATES
+    ]
 
 
 def _hash(value: Any) -> str:
@@ -350,10 +408,12 @@ class ImportService:
                 proposal = proposed_action(
                     res, course_hides=parsed.hide_download, max_bytes=max_bytes
                 )
-                counts[proposal.action] = counts.get(proposal.action, 0) + 1
                 if res.download_status in {"downloaded", "downloading"} and res.file_id:
+                    # A saved file stays saved (and is never counted as a link).
                     res.download_status = "downloaded"
+                    counts["downloaded"] += 1
                     continue
+                counts[proposal.action] = counts.get(proposal.action, 0) + 1
                 if proposal.action == "link":
                     res.download_status = "link_only"
                     res.download_error = proposal.reason
@@ -413,6 +473,8 @@ class ImportService:
 
             run.status = "awaiting_selection"
             run.progress = {**run.progress, "phase": "awaiting_selection"}
+            session.flush()
+            all_res = list(session.scalars(select(Resource).where(Resource.course_id == course.id)))
             run.report = {
                 "warnings": parsed.warnings,
                 "inventory": {
@@ -420,7 +482,10 @@ class ImportService:
                     "resources": len(parsed.resources),
                     "assignments": len(parsed.assignments),
                     "proposed": counts,
+                    # Stored state of every row before this run's selection.
+                    "states": inventory_states(all_res),
                 },
+                "unresolved": unresolved_rows(all_res, set()),
             }
 
     # ------------------------------------------------------------------ selection
@@ -451,7 +516,9 @@ class ImportService:
                         res.download_error = None
                     elif proposal.action == "link":
                         refused.append(res.id)
-                elif res.download_status in {"selected", "failed", "discovered"}:
+                elif res.download_status in {"selected", "discovered"}:
+                    # Failed and unavailable rows keep their state and reason: they stay
+                    # visible as unresolved, with Retry as the way to try again.
                     res.download_status = (
                         "skipped" if proposal.action == "download" else res.download_status
                     )
@@ -556,21 +623,48 @@ class ImportService:
         }
 
     def _complete(self, run_id: str, items: list[dict[str, Any]], cancelled: bool) -> None:
+        """Write the report: this run's outcomes, and every inventory row once by state.
+
+        ``report["downloads"]`` partitions the course's current resources: each row is
+        in exactly one of downloaded (this run), already_downloaded, skipped,
+        remaining (cancelled before its turn), link_only, unavailable or failed, and
+        the counts add up to ``total``. ``unsupported`` is a subset of the downloaded
+        files, not a separate row. ``report["this_run"]`` counts only what this run
+        attempted; ``report["unresolved"]`` lists failed and unavailable rows, from
+        this run or an earlier one, which Retry tries again.
+        """
         with self.session_factory() as session, session.begin():
             run = session.get(ImportRun, run_id)
             assert run is not None
             resources = list(
                 session.scalars(select(Resource).where(Resource.course_id == run.course_id))
             )
-            buckets: dict[str, int] = {}
+            if cancelled:
+                # The unfinished part of the selection stays selected, so Retry resumes it.
+                for r in resources:
+                    if r.download_status == "downloading" and r.file_id:
+                        r.download_status = "downloaded"  # the earlier file is still saved
+                    elif r.download_status in {"selected", "downloading"}:
+                        r.download_status = "selected"
+                        r.download_error = None
+            session.flush()
+
+            outcome: dict[str, int] = {}
+            unsupported = 0
             for item in items:
-                key = item["status"]
-                if key == "downloaded" and (item.get("extraction") or {}).get("status") in {
-                    "unsupported",
-                    "rejected",
-                }:
-                    buckets["unsupported"] = buckets.get("unsupported", 0) + 1
-                buckets[key] = buckets.get(key, 0) + 1
+                outcome[item["status"]] = outcome.get(item["status"], 0) + 1
+                if item["status"] == "downloaded" and (item.get("extraction") or {}).get(
+                    "status"
+                ) in {"unsupported", "rejected"}:
+                    unsupported += 1
+            downloaded_now = {i["resource_id"] for i in items if i["status"] == "downloaded"}
+            attempted = {i["resource_id"] for i in items}
+
+            current = [r for r in resources if not r.removed_upstream]
+            states = inventory_states(resources)
+            unresolved = unresolved_rows(resources, attempted)
+            earlier = [u for u in unresolved if u["since"] == "earlier"]
+            saved_now = sum(1 for r in current if r.id in downloaded_now and r.file_id)
             link_only = [
                 {
                     "resource_id": r.id,
@@ -578,39 +672,54 @@ class ImportService:
                     "reason": r.download_error,
                     "url": r.original_url,
                 }
-                for r in resources
+                for r in current
                 if r.download_status == "link_only"
             ]
-            not_selected = sum(
-                1 for r in resources if r.download_status in {"skipped", "discovered"}
-            )
             report = dict(run.report or {})
             report["downloads"] = {
-                "downloaded": buckets.get("downloaded", 0),
-                "failed": buckets.get("failed", 0),
-                "unavailable": buckets.get("unavailable", 0),
-                "skipped": buckets.get("skipped", 0) + not_selected,
-                "unsupported": buckets.get("unsupported", 0),
-                "link_only": len(link_only),
-                "already_downloaded": sum(1 for r in resources if r.download_status == "downloaded")
-                - buckets.get("downloaded", 0),
+                "downloaded": saved_now,
+                "already_downloaded": states["saved"] - saved_now,
+                "skipped": states["not_selected"],
+                "remaining": states["selected"],
+                "link_only": states["link_only"],
+                "unavailable": states["unavailable"],
+                "failed": states["failed"],
+                "unsupported": unsupported,
+                "total": states["total"],
+                "removed_upstream": states["removed_upstream"],
             }
+            report["this_run"] = {
+                "attempted": len(items),
+                "downloaded": outcome.get("downloaded", 0),
+                "failed": outcome.get("failed", 0),
+                "unavailable": outcome.get("unavailable", 0),
+                "skipped": outcome.get("skipped", 0),  # e.g. the per-import size limit
+                "unsupported": unsupported,
+                "not_started": states["selected"] if cancelled else 0,
+            }
+            report["unresolved_earlier"] = {
+                "failed": sum(1 for u in earlier if u["status"] == "failed"),
+                "unavailable": sum(1 for u in earlier if u["status"] == "unavailable"),
+            }
+            report["unresolved"] = unresolved[:500]
             report["items"] = items
             report["link_only"] = link_only[:500]
-            run.report = report
-            failed = buckets.get("failed", 0) + buckets.get("unavailable", 0)
             if cancelled:
                 run.status = "cancelled"
-                # The unfinished part of the selection stays selected, so Retry resumes it.
-                remaining = 0
-                for r in resources:
-                    if r.download_status in {"selected", "downloading"}:
-                        r.download_status = "selected"
-                        r.download_error = None
-                        remaining += 1
-                report["downloads"]["remaining"] = remaining
+                report["status_reason"] = "Cancelled; Retry / resume continues the selection."
+            elif unresolved:
+                # Errors from this run or still unresolved from an earlier one: the run
+                # stays retryable so they are never silently dropped.
+                run.status = "completed_with_errors"
+                report["status_reason"] = (
+                    "Some downloads failed in this run."
+                    if len(unresolved) > len(earlier)
+                    else "Downloads that failed in an earlier run are still unresolved."
+                )
             else:
-                run.status = "completed_with_errors" if failed else "completed"
+                run.status = "completed"
+                report.pop("status_reason", None)
+            run.report = report
             run.finished_at = utc_now()
             run.progress = {**run.progress, "phase": run.status}
         self._cancel.discard(run_id)

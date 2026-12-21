@@ -3,13 +3,15 @@ export function updateCoursework(courseId, collection, update) {
   return (course) => {
     if (course?.id !== courseId) return course;
     const rows = update(course[collection]);
+    // Match the API progress query without removing historical syllabus rows.
+    const active = collection === "syllabus" ? rows.filter((row) => !row.removed_upstream) : rows;
     return {
       ...course,
       [collection]: rows,
       progress: {
         ...course.progress,
-        [collection + "_total"]: rows.length,
-        [collection + "_completed"]: rows.filter((row) => row.completion_status === "completed")
+        [collection + "_total"]: active.length,
+        [collection + "_completed"]: active.filter((row) => row.completion_status === "completed")
           .length,
       },
     };

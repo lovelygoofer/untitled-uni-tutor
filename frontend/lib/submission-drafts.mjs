@@ -22,3 +22,29 @@ export async function submitLoadedAttempt(draft, typed, submit, refresh) {
   await refresh();
   return saved;
 }
+
+export function initializeWriting(storage, assignmentId) {
+  try {
+    return { text: readWriting(storage(), assignmentId), initialized: true, error: null };
+  } catch (error) {
+    return { text: "", initialized: false, error: String(error) };
+  }
+}
+
+export function writeEditor(storage, assignmentId, previous, text) {
+  try {
+    saveWriting(storage(), assignmentId, text);
+    return { text, initialized: true, error: null };
+  } catch (error) {
+    return { ...previous, text, error: String(error) };
+  }
+}
+
+export function pollDelay(pending, busy, failed) {
+  return pending && !busy ? (failed ? 5000 : 1500) : null;
+}
+
+export async function discardAndReload(id, discard, reload) {
+  await discard(id);
+  return reload();
+}

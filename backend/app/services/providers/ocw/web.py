@@ -102,6 +102,8 @@ class OcwWebImporter:
 
         # Pages → syllabus.
         pages: list[ParsedPage] = []
+        page_link_order: dict[str, list[str]] = {}
+        page_resource_order: dict[str, list[str]] = {}
         referenced: set[str] = set(download_listing)
         failures = 0
         for i, path in enumerate(page_paths):
@@ -124,10 +126,13 @@ class OcwWebImporter:
             if page is None:
                 warnings.append(f"Page {url} has no identifier; skipped.")
                 continue
-            referenced.update(resource_links(data.get("content"), slug))
+            content = data.get("content")
+            referenced.update(resource_links(content, slug))
+            page_link_order[page.uid] = ordered_page_links(content, slug)
+            page_resource_order[page.uid] = ordered_resource_links(content, slug)
             pages.append(page)
         sink.report("pages", len(page_paths), len(page_paths))
-        order_pages(pages, nav_order)
+        order_pages(pages, nav_order, page_link_order)
 
         # Resources.
         fetch_all = full_scan or len(resource_names) <= FULL_SCAN_THRESHOLD
@@ -182,6 +187,7 @@ class OcwWebImporter:
             )
             resources.append(res)
         sink.report("resources", len(resource_names), len(resource_names))
+        order_resources(resources, pages, page_resource_order)
 
         if not pages:
             warnings.append("No syllabus pages were found; the course has resources only.")
@@ -295,6 +301,57 @@ def resource_links(html: Any, slug: str) -> set[str]:
     return {m.group(1).lower().rstrip(".") for m in pattern.finditer(html)}
 
 
+def _course_subpath(href: str, slug: str) -> str | None:
+    """Return the path below ``/courses/<slug>/`` for a safe OCW link, else None."""
+    parts = urlsplit(href.strip())
+    if parts.scheme and parts.scheme.lower() not in {"http", "https"}:
+        return None
+    if parts.username or parts.password:
+        return None
+    if parts.netloc and (parts.hostname or "").lower() not in {"ocw.mit.edu", "www.ocw.mit.edu"}:
+        return None
+    prefix = f"/courses/{slug}/"
+    if not parts.path.startswith(prefix):
+        return None
+    return parts.path[len(prefix) :].strip("/")
+
+
+def _ordered_links(html: Any, slug: str, section: str) -> list[str]:
+    if not isinstance(html, str) or f"/{section}/" not in html:
+        return []
+    soup = BeautifulSoup(html, "html.parser")
+    for tag in soup(["script", "style", "template", "noscript"]):
+        tag.decompose()
+    seen: set[str] = set()
+    ordered: list[str] = []
+    marker = f"{section}/"
+    for a in soup.find_all("a", href=True):
+        subpath = _course_subpath(str(a["href"]), slug)
+        if not subpath or not subpath.startswith(marker):
+            continue
+        target = subpath[len(marker) :]
+        if section == "resources":
+            target = target.lower().rstrip(".")
+            if not target or "/" in target:
+                continue
+        elif not target:
+            continue
+        if target not in seen:
+            seen.add(target)
+            ordered.append(target)
+    return ordered
+
+
+def ordered_page_links(html: Any, slug: str) -> list[str]:
+    """Return unique linked page paths in HTML document order."""
+    return _ordered_links(html, slug, "pages")
+
+
+def ordered_resource_links(html: Any, slug: str) -> list[str]:
+    """Return unique linked resource names in HTML document order."""
+    return _ordered_links(html, slug, "resources")
+
+
 def page_from_json(data: dict[str, Any], url: str, path: str) -> ParsedPage | None:
     uid = data.get("uid")
     if not uid:
@@ -324,20 +381,105 @@ def page_from_json(data: dict[str, Any], url: str, path: str) -> ParsedPage | No
     )
 
 
-def order_pages(pages: list[ParsedPage], nav_order: list[str]) -> None:
-    """Number pages by navigation order, then natural sort; link parents by path."""
+def order_pages(
+    pages: list[ParsedPage],
+    nav_order: list[str],
+    page_link_order: dict[str, list[str]] | None = None,
+) -> None:
+    """Number pages by navigation order, page links, then natural sort; link parents by path."""
     by_path = {p.path: p for p in pages}
     for page in pages:
         if page.parent_uid is None and "/" in page.path:
             parent = by_path.get(page.path.rsplit("/", 1)[0])
             if parent is not None:
                 page.parent_uid = parent.uid
+
     position = {path: i for i, path in enumerate(nav_order)}
+    links = page_link_order or {}
+    ordered: list[tuple[ParsedPage, str]] = []
+    placed: set[str] = set()
+
+    def add(page: ParsedPage, source: str) -> None:
+        if page.uid in placed:
+            return
+        placed.add(page.uid)
+        ordered.append((page, source))
+
+    def add_linked_children(root: ParsedPage) -> None:
+        stack = [root]
+        while stack:
+            current = stack.pop()
+            children: list[ParsedPage] = []
+            for target_path in links.get(current.uid, ()):
+                child = by_path.get(target_path)
+                if child is None or child.uid in placed or child.path in position:
+                    continue
+                if child.parent_uid == current.uid:
+                    add(child, "page_links")
+                    children.append(child)
+            stack.extend(reversed(children))
+
     in_nav = sorted((p for p in pages if p.path in position), key=lambda p: position[p.path])
-    rest = sorted((p for p in pages if p.path not in position), key=lambda p: _natural_key(p.path))
-    for i, page in enumerate(in_nav + rest, start=1):
+    for page in in_nav:
+        add(page, "nav")
+        add_linked_children(page)
+
+    idx = 0
+    while idx < len(ordered):
+        current = ordered[idx][0]
+        idx += 1
+        for target_path in links.get(current.uid, ()):
+            target = by_path.get(target_path)
+            if target is None or target.uid in placed:
+                continue
+            add(target, "page_links")
+            add_linked_children(target)
+
+    rest = sorted((p for p in pages if p.uid not in placed), key=lambda p: _natural_key(p.path))
+    for page in rest:
+        add(page, "natural_sort")
+
+    for i, (page, source) in enumerate(ordered, start=1):
         page.sequence_number = i
-        page.sequence_source = "nav" if page.path in position else "natural_sort"
+        page.sequence_source = source
+
+
+def order_resources(
+    resources: list[ParsedResource],
+    pages: list[ParsedPage],
+    page_resource_order: dict[str, list[str]],
+) -> None:
+    """Number resources from verified syllabus-page HTML link order where available."""
+    ordered_pages = sorted(
+        (p for p in pages if p.sequence_number is not None),
+        key=lambda p: p.sequence_number or 0,
+    )
+    page_uids = {p.uid for p in ordered_pages}
+    link_pos_by_page: dict[str, dict[str, int]] = {
+        p.uid: {name: idx for idx, name in enumerate(page_resource_order.get(p.uid, ()), start=1)}
+        for p in ordered_pages
+    }
+    first_link_by_resource: dict[str, tuple[str, int]] = {}
+    for page in ordered_pages:
+        for name, pos in link_pos_by_page[page.uid].items():
+            if name not in first_link_by_resource:
+                first_link_by_resource[name] = (page.uid, pos)
+
+    for res in resources:
+        key = res.uid.lower()
+        if res.parent_uid in page_uids:
+            pos = link_pos_by_page.get(res.parent_uid, {}).get(key)
+            if pos is not None:
+                res.sequence_number = pos
+                res.sequence_source = "page_links"
+                res.metadata["sequence_page_uid"] = res.parent_uid
+            continue
+        fallback = first_link_by_resource.get(key)
+        if fallback is not None:
+            page_uid, pos = fallback
+            res.sequence_number = pos
+            res.sequence_source = "page_links"
+            res.metadata["sequence_page_uid"] = page_uid
 
 
 def _filename(url: str | None) -> str:

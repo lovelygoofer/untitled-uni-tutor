@@ -142,6 +142,8 @@ export interface Resource {
   title: string;
   kind: string;
   category: string;
+  sequence_number?: number | null;
+  sequence_source?: string | null;
   learning_resource_types: string[];
   original_url: string | null;
   source_file_url: string | null;

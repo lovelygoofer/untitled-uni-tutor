@@ -64,6 +64,8 @@ class ParsedResource:
     source_file_url: str | None
     learning_resource_types: list[str] = field(default_factory=list)
     parent_uid: str | None = None
+    sequence_number: int | None = None
+    sequence_source: str | None = None
     description: str | None = None
     expected_size_bytes: int | None = None
     expected_mime_type: str | None = None

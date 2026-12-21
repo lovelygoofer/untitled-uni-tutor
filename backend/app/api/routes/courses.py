@@ -28,6 +28,7 @@ from app.services.files.store import FileStore
 from app.services.files.types import FileOwnerRef
 from app.services.imports.service import ImportError_, ImportService
 from app.services.imports.worker import get_import_service
+from app.services.ordering import sort_resources
 
 router = APIRouter(tags=["courses"])
 
@@ -135,8 +136,11 @@ def list_course_resources(
         query = query.where(Resource.category == category)
     if syllabus_item_id:
         query = query.where(Resource.syllabus_item_id == syllabus_item_id)
-    resources = db.scalars(query.order_by(Resource.category, Resource.title))
-    return {"resources": [resource_json(r) for r in resources]}
+    resources = db.scalars(
+        query.order_by(Resource.category, Resource.created_at, Resource.provider_uid, Resource.id)
+    ).all()
+    syllabus = db.scalars(select(SyllabusItem).where(SyllabusItem.course_id == course_id)).all()
+    return {"resources": [resource_json(r) for r in sort_resources(resources, syllabus)]}
 
 
 @router.post("/courses/{course_id}/refresh", status_code=202)

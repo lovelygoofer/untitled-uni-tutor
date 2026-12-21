@@ -171,6 +171,8 @@ class Resource(Base):
     kind: Mapped[str] = mapped_column(Text)  # document/video/image/captions/transcript/...
     category: Mapped[str] = mapped_column(Text, default="other")
     category_source: Mapped[str] = mapped_column(Text, default="heuristic")
+    sequence_number: Mapped[int | None] = mapped_column(Integer)
+    sequence_source: Mapped[str | None] = mapped_column(Text)  # nav/page_links/natural_sort/user
     learning_resource_types: Mapped[list[str]] = mapped_column(
         "learning_resource_types_json", JSON, default=list
     )

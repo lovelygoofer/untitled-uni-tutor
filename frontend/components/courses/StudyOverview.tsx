@@ -1,8 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { deadlineTone } from "@/components/courses/AssignmentTable";
+import { Button } from "@/components/ui/Button";
+import { dashboardState, deadlineHref } from "@/lib/dashboard.mjs";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Panel } from "@/components/ui/Panel";
 import { errorMessage } from "@/lib/api/client";
@@ -11,23 +14,33 @@ import { listAssignments, listCourses, type Assignment, type Course } from "@/li
 /** Upcoming personal deadlines and overall completion, across imported courses. */
 export function StudyOverview() {
   const [courses, setCourses] = useState<Course[] | null>(null);
-  const [assignments, setAssignments] = useState<Assignment[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [assignments, setAssignments] = useState<Assignment[] | null>(null);
+  const [courseError, setCourseError] = useState<string | null>(null);
+  const [assignmentError, setAssignmentError] = useState<string | null>(null);
+  const [courseVersion, setCourseVersion] = useState(0);
+  const [assignmentVersion, setAssignmentVersion] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
-    Promise.all([listCourses(controller.signal), listAssignments()])
-      .then(([c, a]) => {
-        setCourses(c.courses);
-        setAssignments(a.assignments);
-      })
-      .catch((e) => {
-        if (!controller.signal.aborted) setError(errorMessage(e));
-      });
+    listCourses(controller.signal).then((r) => {
+      if (!controller.signal.aborted) setCourses(r.courses);
+    }).catch((e) => {
+      if (!controller.signal.aborted) setCourseError(errorMessage(e));
+    });
     return () => controller.abort();
-  }, []);
+  }, [courseVersion]);
 
-  const upcoming = assignments
+  useEffect(() => {
+    let cancelled = false;
+    listAssignments().then((r) => {
+      if (!cancelled) setAssignments(r.assignments);
+    }).catch((e) => {
+      if (!cancelled) setAssignmentError(errorMessage(e));
+    });
+    return () => { cancelled = true; };
+  }, [assignmentVersion]);
+
+  const upcoming = (assignments ?? [])
     .filter((a) => a.personal_deadline && !["completed", "skipped"].includes(a.completion_status))
     .sort((a, b) => (a.personal_deadline ?? "").localeCompare(b.personal_deadline ?? ""))
     .slice(0, 8);
@@ -41,20 +54,23 @@ export function StudyOverview() {
     { sections: 0, sectionsDone: 0, work: 0, workDone: 0 },
   );
 
+  const deadlineState = dashboardState(assignments === null ? null : upcoming, assignmentError);
+  const progressState = dashboardState(courses, courseError);
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <Panel title="Upcoming deadlines" icon="calendar">
-        {error ? (
-          <p role="alert" className="text-sm text-red-700">
-            {error}
-          </p>
-        ) : null}
-        {upcoming.length ? (
+        {deadlineState === "error" ? (
+          <div role="alert"><p>{assignmentError}</p><Button onClick={() => { setAssignmentError(null); setAssignments(null); setAssignmentVersion((v) => v + 1); }}>Retry deadlines</Button></div>
+        ) : deadlineState === "loading" ? (
+          <p role="status">Loading deadlines…</p>
+        ) : deadlineState === "ready" ? (
           <ul className="divide-y divide-stone-100">
             {upcoming.map((a) => (
               <li key={a.id} className="flex items-baseline justify-between gap-3 py-2 text-sm">
                 <span>
-                  <span className="font-medium text-stone-900">{a.title}</span>
+                  {deadlineHref(a, courses) ? (
+                    <Link href={deadlineHref(a, courses)!} className="font-medium text-stone-900 underline">{a.title}</Link>
+                  ) : <span>{a.title} · Course unavailable</span>}
                   {a.course ? (
                     <span className="ml-2 text-xs text-stone-500">{a.course.course_number}</span>
                   ) : null}
@@ -73,7 +89,11 @@ export function StudyOverview() {
         )}
       </Panel>
       <Panel title="Study progress" icon="progress">
-        {courses?.length ? (
+        {progressState === "error" ? (
+          <div role="alert"><p>{courseError}</p><Button onClick={() => { setCourseError(null); setCourses(null); setCourseVersion((v) => v + 1); }}>Retry progress</Button></div>
+        ) : progressState === "loading" ? (
+          <p role="status">Loading progress…</p>
+        ) : progressState === "ready" ? (
           <dl className="grid grid-cols-2 gap-3 text-sm">
             <dt className="text-stone-500">Syllabus sections done</dt>
             <dd>

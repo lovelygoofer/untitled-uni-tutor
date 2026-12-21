@@ -336,6 +336,8 @@ export const addTypedAnswer = (submissionId: string, text: string) =>
   apiPost<SubmissionFile>(`/api/submissions/${submissionId}/text`, { text });
 export const removeSubmissionFile = (fileId: string) =>
   apiDelete(`/api/submission-files/${fileId}`);
+export const discardSubmissionDraft = (submissionId: string) =>
+  apiDelete(`/api/submissions/${submissionId}`);
 export const submitSubmission = (submissionId: string) =>
   apiPost<Submission>(`/api/submissions/${submissionId}/submit`);
 export const retrySubmissionExtraction = (fileId: string) =>

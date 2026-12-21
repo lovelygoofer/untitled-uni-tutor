@@ -1,0 +1,23 @@
+name: Temporary PR 62 formatting
+on:
+  push:
+    branches: [fix/issue-45-submission-drafts]
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - working-directory: frontend
+        run: |
+          npm ci
+          npx prettier --write components/courses/SubmissionPanel.tsx lib/submission-drafts.d.mts tests/submission-drafts.test.mjs
+          for f in components/courses/SubmissionPanel.tsx lib/submission-drafts.d.mts tests/submission-drafts.test.mjs; do
+            echo "FORMATTED:$f"
+            base64 -w0 "$f"
+            echo
+          done
+          npm test
+          npm run check

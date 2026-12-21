@@ -156,3 +156,73 @@ test("provider deletion never reaches confirmation and personal deletion warns a
     true,
   );
 });
+
+test("syllabus date and status edits preserve active totals and historical rows across reload", () => {
+  const syllabus = [
+    { id: "a", removed_upstream: false, completion_status: "completed" },
+    { id: "b", removed_upstream: false, completion_status: "not_started" },
+    { id: "c", removed_upstream: false, completion_status: "skipped" },
+    { id: "d", removed_upstream: true, completion_status: "completed" },
+    { id: "e", removed_upstream: true, completion_status: "not_started" },
+  ];
+  const initial = {
+    id: "course",
+    syllabus,
+    progress: {
+      syllabus_total: 3,
+      syllabus_completed: 1,
+      assignments_total: 2,
+      assignments_completed: 1,
+      resources_total: 5,
+      resources_downloaded: 4,
+    },
+  };
+  let course = initial;
+  function edit(id, patch, expectedCompleted) {
+    const saved = { ...course.syllabus.find((row) => row.id === id), ...patch };
+    course = updateCoursework("course", "syllabus", replaceRecord(saved))(course);
+    // Expected progress from a fresh API response, including unrelated counters.
+    const reloaded = {
+      ...course,
+      progress: { ...initial.progress, syllabus_completed: expectedCompleted },
+    };
+    assert.deepEqual(course.progress, reloaded.progress);
+    assert.deepEqual(
+      course.syllabus.map((row) => row.id),
+      ["a", "b", "c", "d", "e"],
+    );
+    assert.equal(course.syllabus.find((row) => row.id === id), saved);
+    course = JSON.parse(JSON.stringify(reloaded));
+  }
+  edit("a", { personal_scheduled_date: "2027-01-02" }, 1);
+  edit("b", { personal_scheduled_date: "2027-01-03" }, 1);
+  edit("d", { personal_scheduled_date: "2027-01-04" }, 1);
+  edit("e", { personal_scheduled_date: "2027-01-05" }, 1);
+  edit("b", { completion_status: "completed" }, 2);
+  edit("a", { completion_status: "not_started" }, 1);
+  edit("d", { completion_status: "not_started" }, 1);
+  edit("e", { completion_status: "completed" }, 1);
+  assert.deepEqual(
+    course.syllabus.filter((row) => row.removed_upstream).map((row) => row.id),
+    ["d", "e"],
+  );
+});
+
+test("all historical syllabus rows remain accessible with zero active progress", () => {
+  const row = { id: "old", removed_upstream: true, completion_status: "completed" };
+  const course = { id: "course", syllabus: [row], progress: {} };
+  const updated = updateCoursework("course", "syllabus", replaceRecord(row))(course);
+  assert.deepEqual(updated.syllabus, [row]);
+  assert.deepEqual(updated.progress, { syllabus_total: 0, syllabus_completed: 0 });
+});
+
+test("assignment progress still counts every assignment", () => {
+  const row = { id: "a", completion_status: "completed" };
+  const course = { id: "course", assignments: [row], progress: { syllabus_total: 3 } };
+  const updated = updateCoursework("course", "assignments", replaceRecord(row))(course);
+  assert.deepEqual(updated.progress, {
+    syllabus_total: 3,
+    assignments_total: 1,
+    assignments_completed: 1,
+  });
+});

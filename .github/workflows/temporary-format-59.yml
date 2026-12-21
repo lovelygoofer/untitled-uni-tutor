@@ -1,0 +1,23 @@
+name: Temporary issue 59 verification
+on:
+  push:
+    branches: [fix/issue-59-active-syllabus-progress]
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - working-directory: frontend
+        run: |
+          npm ci
+          npx prettier --write lib/coursework.mjs tests/coursework-mutations.test.mjs
+          for f in lib/coursework.mjs tests/coursework-mutations.test.mjs; do
+            echo "FORMATTED:$f"
+            base64 -w0 "$f"
+            echo
+          done
+          npm test
+          npm run check

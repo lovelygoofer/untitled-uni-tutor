@@ -101,6 +101,8 @@ def resource_json(res: Resource, **extra: Any) -> dict[str, Any]:
         "title": res.title,
         "kind": res.kind,
         "category": res.category,
+        "sequence_number": res.sequence_number,
+        "sequence_source": res.sequence_source,
         "learning_resource_types": res.learning_resource_types,
         "original_url": res.original_url,
         "source_file_url": res.source_file_url,

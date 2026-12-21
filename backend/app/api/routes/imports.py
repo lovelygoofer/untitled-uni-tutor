@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
 from app.db.session import get_db
-from app.models.course import Course, ImportRun, Resource
+from app.models.course import Course, ImportRun, Resource, SyllabusItem
 from app.schemas.courses import (
     SelectionRequest,
     StartImportRequest,
@@ -18,6 +18,7 @@ from app.schemas.courses import (
 )
 from app.services.imports.service import ImportError_, ImportService, proposed_action
 from app.services.imports.worker import get_import_service
+from app.services.ordering import sort_resources
 
 router = APIRouter(tags=["imports"])
 
@@ -86,10 +87,11 @@ def get_inventory(run_id: str, db: Db, service: Service) -> dict[str, Any]:
     resources = db.scalars(
         select(Resource)
         .where(Resource.course_id == course.id)
-        .order_by(Resource.category, Resource.title)
-    )
+        .order_by(Resource.category, Resource.created_at, Resource.provider_uid, Resource.id)
+    ).all()
+    syllabus = db.scalars(select(SyllabusItem).where(SyllabusItem.course_id == course.id)).all()
     items = []
-    for res in resources:
+    for res in sort_resources(resources, syllabus):
         proposal = proposed_action(res, course_hides=hides, max_bytes=max_bytes)
         items.append(
             resource_json(res, proposed_action=proposal.action, proposal_reason=proposal.reason)

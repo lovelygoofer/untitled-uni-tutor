@@ -297,6 +297,14 @@ class ImportService:
                     session.add(res)
                 elif not pr.metadata_fetched and res.source_metadata.get("metadata_fetched"):
                     # A quick scan must not erase details fetched by an earlier full scan.
+                    if res.sequence_source != "user" and pr.sequence_number is not None:
+                        res.sequence_number = pr.sequence_number
+                        res.sequence_source = pr.sequence_source
+                        if "sequence_page_uid" in pr.metadata:
+                            res.source_metadata = {
+                                **res.source_metadata,
+                                "sequence_page_uid": pr.metadata["sequence_page_uid"],
+                            }
                     res.removed_upstream = False
                     res.last_seen_run_id = run_id
                     res_by_uid[pr.uid] = res
@@ -306,6 +314,9 @@ class ImportService:
                 if res.category_source != "user":
                     res.category = pr.category
                     res.category_source = pr.category_source
+                if res.sequence_source != "user":
+                    res.sequence_number = pr.sequence_number
+                    res.sequence_source = pr.sequence_source
                 res.learning_resource_types = pr.learning_resource_types
                 res.original_url = pr.original_url
                 res.source_file_url = pr.source_file_url

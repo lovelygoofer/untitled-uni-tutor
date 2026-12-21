@@ -291,7 +291,13 @@ function NewAssignmentForm({
   );
 }
 
-export function CourseWorkspace({ courseId, assignmentId = null }: { courseId: string; assignmentId?: string | null }) {
+export function CourseWorkspace({
+  courseId,
+  assignmentId = null,
+}: {
+  courseId: string;
+  assignmentId?: string | null;
+}) {
   const router = useRouter();
   const [course, setCourse] = useState<Workspace | null>(null);
   const [resources, setResources] = useState<Resource[]>([]);
@@ -383,7 +389,10 @@ export function CourseWorkspace({ courseId, assignmentId = null }: { courseId: s
   if (error && !course) {
     return (
       <div role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
-        Course unavailable: {error} <Link href="/courses" className="underline">Return to My Courses</Link>
+        Course unavailable: {error}{" "}
+        <Link href="/courses" className="underline">
+          Return to My Courses
+        </Link>
       </div>
     );
   }
@@ -542,10 +551,20 @@ export function CourseWorkspace({ courseId, assignmentId = null }: { courseId: s
               OCW courses do not publish due dates, so none are invented. Set your own deadlines;
               solutions stay hidden until you reveal them.
             </p>
-            {deadlineTarget(course.assignments, assignmentId) === "missing" ? <p role="alert">This assignment is no longer available. Other assignments are shown below.</p> : null}
+            {deadlineTarget(course.assignments, assignmentId) === "missing" ? (
+              <p role="alert">
+                This assignment is no longer available. Other assignments are shown below.
+              </p>
+            ) : null}
             {course.assignments.length ? (
               <AssignmentTable
-                assignments={assignmentId ? [...course.assignments].sort((a, b) => Number(b.id === assignmentId) - Number(a.id === assignmentId)) : course.assignments}
+                assignments={
+                  assignmentId
+                    ? [...course.assignments].sort(
+                        (a, b) => Number(b.id === assignmentId) - Number(a.id === assignmentId),
+                      )
+                    : course.assignments
+                }
                 resources={resources}
                 onChange={updateAssignments}
               />
@@ -578,5 +597,11 @@ export function CourseWorkspace({ courseId, assignmentId = null }: { courseId: s
 export function CourseWorkspaceRoute() {
   const params = useParams<{ courseId: string }>();
   const assignmentId = useSearchParams().get("assignment");
-  return <CourseWorkspace key={params.courseId + ":" + (assignmentId ?? "")} courseId={params.courseId} assignmentId={assignmentId} />;
+  return (
+    <CourseWorkspace
+      key={params.courseId + ":" + (assignmentId ?? "")}
+      courseId={params.courseId}
+      assignmentId={assignmentId}
+    />
+  );
 }

@@ -103,14 +103,18 @@ function EditionCard({
             {edition.instructors.length ? ` · ${edition.instructors.join(", ")}` : ""}
           </p>
           {edition.note ? <p className="mt-1 text-xs text-amber-800">{edition.note}</p> : null}
-          {safeSourceUrl(edition.source_url) ? (<a
-            href={safeSourceUrl(edition.source_url)!}
-            target="_blank"
-            rel="noreferrer noopener"
-            className="mt-1 block truncate text-xs text-stone-500 underline"
-          >
-            {edition.source_url}
-          </a>) : <span>No usable source URL</span>}
+          {safeSourceUrl(edition.source_url) ? (
+            <a
+              href={safeSourceUrl(edition.source_url)!}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="mt-1 block truncate text-xs text-stone-500 underline"
+            >
+              {edition.source_url}
+            </a>
+          ) : (
+            <span>No usable source URL</span>
+          )}
         </div>
         <Button onClick={() => onChoose(edition)}>Choose this edition</Button>
       </div>
@@ -270,14 +274,18 @@ function ConfirmStep({
         <dd className="break-all">{edition.license_url ?? "Unknown"}</dd>
         <dt className="text-stone-500">Source</dt>
         <dd className="break-all">
-          {safeSourceUrl(edition.source_url) ? (<a
-            href={safeSourceUrl(edition.source_url)!}
-            target="_blank"
-            rel="noreferrer noopener"
-            className="underline"
-          >
-            {edition.source_url}
-          </a>) : <span>No usable source URL</span>}
+          {safeSourceUrl(edition.source_url) ? (
+            <a
+              href={safeSourceUrl(edition.source_url)!}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="underline"
+            >
+              {edition.source_url}
+            </a>
+          ) : (
+            <span>No usable source URL</span>
+          )}
         </dd>
       </dl>
       {edition.description ? (

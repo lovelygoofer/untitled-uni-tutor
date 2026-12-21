@@ -8,9 +8,12 @@ export function ResourceAccess({ resource, label }: { resource: Resource; label:
     <span>
       {href ? (
         <a href={href} target="_blank" rel="noreferrer noopener" className="underline">
-          {label}{access.kind === "local" ? "" : " (source page)"}
+          {label}
+          {access.kind === "local" ? "" : " (source page)"}
         </a>
-      ) : <span>{label}</span>}
+      ) : (
+        <span>{label}</span>
+      )}
       <span className="ml-1 text-xs text-stone-500"> · {access.label}</span>
     </span>
   );

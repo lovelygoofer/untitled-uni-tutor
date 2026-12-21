@@ -46,8 +46,23 @@ export function resourceAccess(resource) {
   const reason = resource.download_error || resource.proposal_reason;
   const status = resource.download_status;
   if (status === "unavailable" || status === "failed" || status === "downloaded") {
-    return { kind: "unavailable", href, label: (status === "unavailable" ? "Unavailable at source" : "Local file unavailable") + (reason ? ": " + reason : "") };
+    return {
+      kind: "unavailable",
+      href,
+      label:
+        (status === "unavailable" ? "Unavailable at source" : "Local file unavailable") +
+        (reason ? ": " + reason : ""),
+    };
   }
-  if (!href) return { kind: "none", href: null, label: "No usable source URL" + (reason ? ": " + reason : "") };
-  return { kind: "external", href, label: "External source · not saved locally" + (reason ? ": " + reason : "") };
+  if (!href)
+    return {
+      kind: "none",
+      href: null,
+      label: "No usable source URL" + (reason ? ": " + reason : ""),
+    };
+  return {
+    kind: "external",
+    href,
+    label: "External source · not saved locally" + (reason ? ": " + reason : ""),
+  };
 }

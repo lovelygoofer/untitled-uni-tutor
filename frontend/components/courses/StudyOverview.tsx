@@ -22,22 +22,28 @@ export function StudyOverview() {
 
   useEffect(() => {
     const controller = new AbortController();
-    listCourses(controller.signal).then((r) => {
-      if (!controller.signal.aborted) setCourses(r.courses);
-    }).catch((e) => {
-      if (!controller.signal.aborted) setCourseError(errorMessage(e));
-    });
+    listCourses(controller.signal)
+      .then((r) => {
+        if (!controller.signal.aborted) setCourses(r.courses);
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setCourseError(errorMessage(e));
+      });
     return () => controller.abort();
   }, [courseVersion]);
 
   useEffect(() => {
     let cancelled = false;
-    listAssignments().then((r) => {
-      if (!cancelled) setAssignments(r.assignments);
-    }).catch((e) => {
-      if (!cancelled) setAssignmentError(errorMessage(e));
-    });
-    return () => { cancelled = true; };
+    listAssignments()
+      .then((r) => {
+        if (!cancelled) setAssignments(r.assignments);
+      })
+      .catch((e) => {
+        if (!cancelled) setAssignmentError(errorMessage(e));
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [assignmentVersion]);
 
   const upcoming = (assignments ?? [])
@@ -60,7 +66,18 @@ export function StudyOverview() {
     <div className="grid gap-4 lg:grid-cols-2">
       <Panel title="Upcoming deadlines" icon="calendar">
         {deadlineState === "error" ? (
-          <div role="alert"><p>{assignmentError}</p><Button onClick={() => { setAssignmentError(null); setAssignments(null); setAssignmentVersion((v) => v + 1); }}>Retry deadlines</Button></div>
+          <div role="alert">
+            <p>{assignmentError}</p>
+            <Button
+              onClick={() => {
+                setAssignmentError(null);
+                setAssignments(null);
+                setAssignmentVersion((v) => v + 1);
+              }}
+            >
+              Retry deadlines
+            </Button>
+          </div>
         ) : deadlineState === "loading" ? (
           <p role="status">Loading deadlines…</p>
         ) : deadlineState === "ready" ? (
@@ -69,8 +86,15 @@ export function StudyOverview() {
               <li key={a.id} className="flex items-baseline justify-between gap-3 py-2 text-sm">
                 <span>
                   {deadlineHref(a, courses) ? (
-                    <Link href={deadlineHref(a, courses)!} className="font-medium text-stone-900 underline">{a.title}</Link>
-                  ) : <span>{a.title} · Course unavailable</span>}
+                    <Link
+                      href={deadlineHref(a, courses)!}
+                      className="font-medium text-stone-900 underline"
+                    >
+                      {a.title}
+                    </Link>
+                  ) : (
+                    <span>{a.title} · Course unavailable</span>
+                  )}
                   {a.course ? (
                     <span className="ml-2 text-xs text-stone-500">{a.course.course_number}</span>
                   ) : null}
@@ -90,7 +114,18 @@ export function StudyOverview() {
       </Panel>
       <Panel title="Study progress" icon="progress">
         {progressState === "error" ? (
-          <div role="alert"><p>{courseError}</p><Button onClick={() => { setCourseError(null); setCourses(null); setCourseVersion((v) => v + 1); }}>Retry progress</Button></div>
+          <div role="alert">
+            <p>{courseError}</p>
+            <Button
+              onClick={() => {
+                setCourseError(null);
+                setCourses(null);
+                setCourseVersion((v) => v + 1);
+              }}
+            >
+              Retry progress
+            </Button>
+          </div>
         ) : progressState === "loading" ? (
           <p role="status">Loading progress…</p>
         ) : progressState === "ready" ? (

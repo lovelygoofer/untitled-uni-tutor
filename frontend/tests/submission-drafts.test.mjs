@@ -42,3 +42,42 @@ test("submission refresh uses skipped status and null timestamp from backend", a
   });
   assert.equal(refreshed, row);
 });
+
+test("storage failure retains the latest visible text and reports failure", async () => {
+  const { initializeWriting, writeEditor } = await import("../lib/submission-drafts.mjs");
+  const unavailable = () => { throw new Error("blocked"); };
+  const initial = initializeWriting(unavailable, "a");
+  assert.equal(initial.initialized, false);
+  assert.match(initial.error, /blocked/);
+  const failed = writeEditor(unavailable, "a", initial, "keep this");
+  assert.equal(failed.text, "keep this");
+  assert.match(failed.error, /blocked/);
+});
+
+test("assignment initialization reads only its own storage key", async () => {
+  const { initializeWriting } = await import("../lib/submission-drafts.mjs");
+  const storage = { getItem: (key) => key.endsWith(":a") ? "A answer" : null };
+  assert.equal(initializeWriting(() => storage, "a").text, "A answer");
+  assert.equal(initializeWriting(() => storage, "b").text, "");
+});
+
+test("discard reloads authoritative attempts after deletion", async () => {
+  const { discardAndReload } = await import("../lib/submission-drafts.mjs");
+  let deleted = false;
+  const result = await discardAndReload("draft", async (id) => {
+    assert.equal(id, "draft");
+    deleted = true;
+  }, async () => {
+    assert.equal(deleted, true);
+    return { submissions: [{ id: "submitted" }] };
+  });
+  assert.deepEqual(result.submissions, [{ id: "submitted" }]);
+});
+
+test("polling backs off after failure and waits for in-flight reads", async () => {
+  const { pollDelay } = await import("../lib/submission-drafts.mjs");
+  assert.equal(pollDelay(true, false, true), 5000);
+  assert.equal(pollDelay(true, true, true), null);
+  assert.equal(pollDelay(true, false, false), 1500);
+  assert.equal(pollDelay(false, false, false), null);
+});

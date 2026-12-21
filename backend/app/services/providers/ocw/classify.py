@@ -268,6 +268,11 @@ def pair_assignments(resources: list[ParsedResource]) -> list[ParsedAssignment]:
     Pairing prefers resources on the same OCW page (``parent_uid``) and then matching
     file names (``ps1``/``ps1sol``, ``exam2``/``exam2sol``). Everything is flagged for
     review; deadlines are never invented.
+
+    ``sequence_number`` is the ordinal within its kind (Problem Set 1, 2, … and
+    Exam 1, 2, … each start at 1). It is not a chronology across kinds: views order
+    mixed coursework by official dates and verified source position instead
+    (app/services/assignment_order.py).
     """
     assignments: list[ParsedAssignment] = []
     for category, kind in ASSIGNMENT_CATEGORIES.items():

@@ -23,6 +23,11 @@ from app.schemas.courses import (
     run_json,
     syllabus_json,
 )
+from app.services.assignment_order import (
+    CourseOrder,
+    sort_assignment_queue,
+    sort_course_assignments,
+)
 from app.services.files import get_file_store
 from app.services.files.store import FileStore
 from app.services.files.types import FileOwnerRef
@@ -95,6 +100,16 @@ def list_courses(db: Db) -> dict[str, Any]:
     return {"courses": out}
 
 
+def _assignment_order(
+    db: Session, syllabus: list[SyllabusItem], assignments: list[Assignment]
+) -> CourseOrder:
+    problem_ids = {a.problem_resource_id for a in assignments if a.problem_resource_id}
+    problems: list[Resource] = []
+    if problem_ids:
+        problems = list(db.scalars(select(Resource).where(Resource.id.in_(problem_ids))))
+    return CourseOrder(syllabus, problems)
+
+
 @router.get("/courses/{course_id}")
 def get_course(course_id: str, db: Db) -> dict[str, Any]:
     """The course workspace: metadata, ordered syllabus, assignments and progress."""
@@ -103,12 +118,9 @@ def get_course(course_id: str, db: Db) -> dict[str, Any]:
         select(SyllabusItem)
         .where(SyllabusItem.course_id == course_id)
         .order_by(SyllabusItem.sequence_number.is_(None), SyllabusItem.sequence_number)
-    )
-    assignments = db.scalars(
-        select(Assignment)
-        .where(Assignment.course_id == course_id)
-        .order_by(Assignment.kind, Assignment.sequence_number, Assignment.created_at)
-    )
+    ).all()
+    assignments = db.scalars(select(Assignment).where(Assignment.course_id == course_id)).all()
+    assignments = sort_course_assignments(assignments, _assignment_order(db, items, assignments))
     last = db.scalars(
         select(ImportRun)
         .where(ImportRun.course_id == course_id)
@@ -249,19 +261,23 @@ def patch_syllabus_item(item_id: str, body: SyllabusItemPatch, db: Db) -> dict[s
 def list_assignments(
     db: Db, course_id: Annotated[str | None, Query(max_length=36)] = None
 ) -> dict[str, Any]:
-    """Assignments across courses, those with the nearest personal deadline first."""
+    """Assignments across courses: nearest personal deadline first, then course order.
+
+    Ties and unscheduled work stay grouped by course and follow the course's
+    chronology (official dates, then source order); see services/assignment_order.
+    """
     query = select(Assignment, Course).join(Course, Course.id == Assignment.course_id)
     if course_id:
         query = query.where(Assignment.course_id == course_id)
-    rows = db.execute(
-        query.order_by(
-            Assignment.personal_deadline.is_(None),
-            Assignment.personal_deadline,
-            Course.course_number,
-            Assignment.kind,
-            Assignment.sequence_number,
-        )
-    ).all()
+    rows = [(a, c) for a, c in db.execute(query).all()]
+    course_ids = {c.id for _, c in rows}
+    syllabus = (
+        db.scalars(select(SyllabusItem).where(SyllabusItem.course_id.in_(course_ids))).all()
+        if course_ids
+        else []
+    )
+    order = _assignment_order(db, syllabus, [a for a, _ in rows])
+    rows = sort_assignment_queue(rows, order)
     return {
         "assignments": [
             assignment_json(

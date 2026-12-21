@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { ResourceAccess } from "@/components/courses/ResourceAccess";
 import { Button } from "@/components/ui/Button";
 import { Panel } from "@/components/ui/Panel";
 import { StatusIndicator, type StatusTone } from "@/components/ui/StatusIndicator";
@@ -30,6 +31,8 @@ import {
   type ImportRun,
   type Resource,
 } from "@/lib/api/courses";
+
+import { safeSourceUrl } from "@/lib/workspace.mjs";
 
 const POLL_MS = 1500;
 
@@ -100,14 +103,14 @@ function EditionCard({
             {edition.instructors.length ? ` · ${edition.instructors.join(", ")}` : ""}
           </p>
           {edition.note ? <p className="mt-1 text-xs text-amber-800">{edition.note}</p> : null}
-          <a
-            href={edition.source_url}
+          {safeSourceUrl(edition.source_url) ? (<a
+            href={safeSourceUrl(edition.source_url)!}
             target="_blank"
             rel="noreferrer noopener"
             className="mt-1 block truncate text-xs text-stone-500 underline"
           >
             {edition.source_url}
-          </a>
+          </a>) : <span>No usable source URL</span>}
         </div>
         <Button onClick={() => onChoose(edition)}>Choose this edition</Button>
       </div>
@@ -267,14 +270,14 @@ function ConfirmStep({
         <dd className="break-all">{edition.license_url ?? "Unknown"}</dd>
         <dt className="text-stone-500">Source</dt>
         <dd className="break-all">
-          <a
-            href={edition.source_url}
+          {safeSourceUrl(edition.source_url) ? (<a
+            href={safeSourceUrl(edition.source_url)!}
             target="_blank"
             rel="noreferrer noopener"
             className="underline"
           >
             {edition.source_url}
-          </a>
+          </a>) : <span>No usable source URL</span>}
         </dd>
       </dl>
       {edition.description ? (
@@ -567,14 +570,7 @@ function InventoryStep({
                           onChange={() => toggle(r.id)}
                         />
                         <div className="min-w-0 flex-1">
-                          <a
-                            href={r.original_url ?? "#"}
-                            target="_blank"
-                            rel="noreferrer noopener"
-                            className="font-medium text-stone-900 hover:underline"
-                          >
-                            {r.title}
-                          </a>
+                          <ResourceAccess resource={r} label={r.title} />
                           <p className="text-xs text-stone-500">
                             {r.kind}
                             {r.expected_size_bytes

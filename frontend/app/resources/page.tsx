@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { EmptyState } from "@/components/ui/EmptyState";
+import Link from "next/link";
 import { PageHeader } from "@/components/ui/PageHeader";
 
 export const metadata: Metadata = { title: "Resources" };
@@ -12,12 +12,8 @@ export default function ResourcesPage() {
         title="Resources"
         description="Lecture notes, readings, videos and other course materials."
       />
-      <EmptyState
-        framed
-        icon="resources"
-        title="No resources"
-        description="Resources are listed here after a course is imported and its materials are selected."
-      />
+      <p>Resources are available within each course. A combined resource index is not implemented yet.</p>
+      <Link href="/courses" className="underline">Browse course resources</Link>
     </>
   );
 }

@@ -26,7 +26,7 @@ import {
 import { createMutationGate } from "@/lib/assignments.mjs";
 import { updateCoursework, replaceRecord } from "@/lib/coursework.mjs";
 import { deadlineTarget } from "@/lib/dashboard.mjs";
-import { safeSourceUrl, sections } from "@/lib/workspace.mjs";
+import { safeSourceUrl, sections, resourceCategory, workspaceSection } from "@/lib/workspace.mjs";
 
 type Tab = (typeof sections)[number]["id"];
 
@@ -39,15 +39,16 @@ const LECTURE_CATEGORIES = new Set([
   "worked_example",
 ]);
 const READING_CATEGORIES = new Set(["reading"]);
-const HIDDEN_CATEGORIES = new Set(["captions", "transcript"]);
+
 
 function groupByCategory(resources: Resource[], keep: (category: string) => boolean) {
   const map = new Map<string, Resource[]>();
   for (const r of resources) {
-    if (HIDDEN_CATEGORIES.has(r.category) || !keep(r.category)) continue;
-    const list = map.get(r.category) ?? [];
+    const category = resourceCategory(r);
+    if (!keep(category)) continue;
+    const list = map.get(category) ?? [];
     list.push(r);
-    map.set(r.category, list);
+    map.set(category, list);
   }
   return [...map.entries()].sort((a, b) => categoryLabel(a[0]).localeCompare(categoryLabel(b[0])));
 }
@@ -94,7 +95,7 @@ function ResourceRow({ r }: { r: Resource }) {
       <span className="min-w-0">
         <ResourceAccess resource={r} label={r.title} />
         <span className="ml-2 text-xs text-stone-500">
-          {categoryLabel(r.category)}
+          {categoryLabel(resourceCategory(r))}
           {safeSourceUrl(r.external_urls.youtube) ? (
             <>
               {" · "}
@@ -144,7 +145,7 @@ function SyllabusRow({
   }
 
   return (
-    <li className="py-2" style={{ paddingLeft: `${depth * 1.25}rem` }}>
+    <li className="py-2" style={{ paddingLeft: `min(${depth * 1.25}rem, 8vw)` }}>
       <div className="flex flex-wrap items-center gap-3">
         <input
           type="checkbox"
@@ -190,7 +191,7 @@ function SyllabusRow({
       </div>
       {error ? <p className="text-xs text-red-700">{error}</p> : null}
       {open ? (
-        <div className="mt-2 ml-7 rounded-lg bg-stone-50 p-3">
+        <div className="mt-2 ml-2 min-w-0 rounded-lg bg-stone-50 p-3">
           {item.description ? <p className="text-sm text-stone-700">{item.description}</p> : null}
           {item.body_text ? (
             <p className="mt-2 max-h-64 overflow-auto text-sm whitespace-pre-line text-stone-600">
@@ -261,7 +262,7 @@ function NewAssignmentForm({
       onSubmit={submit}
       className="mt-4 flex flex-wrap items-end gap-2 border-t border-stone-100 pt-4"
     >
-      <label className="min-w-48 flex-1 text-xs text-stone-600">
+      <label className="min-w-0 basis-48 flex-1 text-xs text-stone-600">
         <span className="block">New assignment</span>
         <input
           disabled={pending}
@@ -302,7 +303,10 @@ export function CourseWorkspace({
   const [course, setCourse] = useState<Workspace | null>(null);
   const [resources, setResources] = useState<Resource[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>(assignmentId ? "assignments" : "overview");
+  const params = useSearchParams();
+  const tab = workspaceSection(params.get("section"), assignmentId);
+  const backHref = `/courses?q=${encodeURIComponent(params.get("q") ?? "")}`;
+  const [loadVersion, setLoadVersion] = useState(0);
   const [busy, setBusy] = useState(false);
 
   function updateAssignments(update: (previous: Assignment[]) => Assignment[]) {
@@ -314,6 +318,7 @@ export function CourseWorkspace({
     Promise.all([getCourse(courseId), getCourseResources(courseId)])
       .then(([c, r]) => {
         if (cancelled) return;
+        setError(null);
         setCourse(c);
         setResources(r.resources);
       })
@@ -323,7 +328,7 @@ export function CourseWorkspace({
     return () => {
       cancelled = true;
     };
-  }, [courseId]);
+  }, [courseId, loadVersion]);
 
   const byItem = useMemo(() => {
     const map = new Map<string, Resource[]>();
@@ -390,13 +395,14 @@ export function CourseWorkspace({
     return (
       <div role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
         Course unavailable: {error}{" "}
-        <Link href="/courses" className="underline">
+        <Button onClick={() => { setError(null); setLoadVersion((v) => v + 1); }}>Retry loading course</Button>
+        <Link href={backHref} className="underline">
           Return to My Courses
         </Link>
       </div>
     );
   }
-  if (!course) return <p className="text-sm text-stone-500">Loading course…</p>;
+  if (!course) return <p role="status" className="text-sm text-stone-500">Loading course…</p>;
 
   const p = course.progress;
   const counts: Partial<Record<Tab, string>> = {
@@ -454,17 +460,15 @@ export function CourseWorkspace({
 
       <nav
         aria-label="Course sections"
-        role="tablist"
         className="flex flex-wrap gap-1 border-b border-stone-200"
       >
         {sections.map((section) => (
           <button
             key={section.id}
-            role="tab"
             type="button"
-            aria-selected={tab === section.id}
+            aria-current={tab === section.id ? "page" : undefined}
             aria-controls="course-section"
-            onClick={() => setTab(section.id)}
+            onClick={() => { const next = new URLSearchParams(params.toString()); next.set("section", section.id); window.history.replaceState(null, "", `?${next.toString()}`); }}
             className={`-mb-px border-b-2 px-3 py-2 text-sm ${tab === section.id ? "border-stone-900 font-medium text-stone-900" : "border-transparent text-stone-500 hover:text-stone-800"}`}
           >
             {section.label}

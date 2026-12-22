@@ -13,7 +13,7 @@ export type DirectoryState =
   | { status: "ready"; courses: readonly CourseSummary[] };
 
 export function CourseDirectory({ state }: { state: DirectoryState }) {
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(() => typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("q") ?? "");
 
   if (state.status === "unavailable") {
     return (
@@ -47,7 +47,7 @@ export function CourseDirectory({ state }: { state: DirectoryState }) {
         Find a course
         <input
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => { setQuery(event.target.value); window.history.replaceState(null, "", `/courses?q=${encodeURIComponent(event.target.value)}`); }}
           className="mt-2 block w-full rounded-lg border border-stone-300 bg-white p-2"
           placeholder="Title, code or edition"
         />
@@ -57,7 +57,7 @@ export function CourseDirectory({ state }: { state: DirectoryState }) {
           {courses.map((course) => (
             <li key={course.id}>
               <Link
-                href={courseHref(course.id) ?? "/courses"}
+                href={courseHref(course.id) ? `${courseHref(course.id)}?q=${encodeURIComponent(query)}` : "/courses"}
                 className="block rounded-lg border border-stone-200 bg-white p-4 hover:border-stone-500"
               >
                 <p className="text-xs text-stone-500">{course.code}</p>

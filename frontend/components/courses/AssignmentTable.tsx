@@ -106,17 +106,7 @@ function Row({
   return (
     <li className="py-3">
       <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
-        <input
-          type="checkbox"
-          className="mt-1"
-          aria-label={`Mark ${a.title} completed`}
-          disabled={busy || submissionBusy}
-          checked={a.completion_status === "completed"}
-          onChange={(e) =>
-            update({ completion_status: e.target.checked ? "completed" : "not_started" })
-          }
-        />
-        <div className="min-w-48 flex-1">
+        <div className="min-w-0 basis-full flex-1 lg:basis-64">
           <p
             className={`text-sm font-medium ${a.completion_status === "completed" ? "text-stone-400 line-through" : "text-stone-900"}`}
           >
@@ -137,6 +127,7 @@ function Row({
               ? ` · original due: ${a.original_deadline}`
               : " · no original deadline"}
           </p>
+          {a.instructions ? <details className="my-2 text-sm"><summary className="cursor-pointer font-medium">Assignment instructions</summary><p className="mt-2 whitespace-pre-wrap leading-relaxed">{a.instructions}</p></details> : null}
           <p className="mt-1 flex flex-wrap gap-3 text-xs">
             <ResourceLink
               resource={a.problem_resource_id ? resources.get(a.problem_resource_id) : undefined}
@@ -188,7 +179,7 @@ function Row({
           <span className="block">My deadline</span>
           <input
             type="datetime-local"
-            className={`rounded border border-stone-300 px-2 py-1 text-xs ${deadlineTone(a)}`}
+            className={`max-w-full rounded border border-stone-300 px-2 py-1 text-xs ${deadlineTone(a)}`}
             value={edit.value}
             disabled={busy || submissionBusy}
             onChange={(e) => setDraft(e.target.value)}
@@ -230,6 +221,7 @@ function Row({
           <select
             className="rounded border border-stone-300 px-2 py-1 text-xs"
             disabled={busy || submissionBusy}
+            aria-label={`Status for ${a.title}`}
             value={a.completion_status}
             onChange={(e) => update({ completion_status: e.target.value as CompletionStatus })}
           >

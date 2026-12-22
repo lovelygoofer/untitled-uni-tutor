@@ -214,3 +214,73 @@ Which AI provider and model are configured, each task's resolved profile, and th
 - `ready` (global and per task) is true when the provider has a model, plus a key and `allow_external` for external providers. `problem` gives the reason otherwise: `not_configured`, `consent_required` or `missing_credentials`. It does not contact the provider, so a wrong key only shows up on the first real request (`auth_failed`).
 - `overrides` lists the values that come from the task's own `APP_AI_<TASK>_*` settings rather than the global ones.
 - `pricing.error` explains why a configured price table is not used; costs are then unknown.
+
+## Study features: summaries and course Q&A
+
+Both use the AI orchestrator ([AI.md](AI.md)): the task's profile, the external-AI switch and one `ai_operations` row per AI call. AI failures use the standard error shape. `code` is the normalized kind (`not_configured`, `consent_required`, `missing_credentials`, `rate_limited`, `timeout`, `unavailable`, `refusal`, `output_truncated`, ...), and `details.operation_id` names the recorded operation.
+
+### `POST /api/courses/{course_id}/resources/{resource_id}/summaries`
+
+Summarizes the resource's extracted text and stores a new summary (201). Earlier summaries are kept. A resource that is not in the course gives 404 `not_found`.
+
+```json
+{
+  "id": "…", "course_id": "…", "resource_id": "…", "resource_title": "Lecture 3: Recursion",
+  "is_latest": true,
+  "text": "…",
+  "source": { "extraction_id": "…", "extraction_status": "succeeded", "partial": false,
+              "char_count": 18234, "chunk_count": 2 },
+  "provider": "anthropic", "model": "…", "prompt_version": "course_summary.v1",
+  "operation_ids": ["…", "…", "…"],
+  "usage": { "input_tokens": 6120, "output_tokens": 980 },
+  "created_at": "2026-12-22T15:04:05+00:00"
+}
+```
+
+Errors that occur before any AI call:
+
+| Code | Status | Meaning |
+|---|---|---|
+| `no_file` | 409 | The resource has no saved file |
+| `not_extracted` | 409 | The file has not been processed yet |
+| `extraction_pending` | 409 | Extraction is still running |
+| `extraction_unavailable` | 422 | No usable text; `details` has `extraction_status`, `extraction_outcome`, `reason` |
+| `empty_source` | 422 | The extraction holds no text |
+| `source_too_long` | 413 | Over the summary size limit |
+
+A reply cut off at the output limit is `output_truncated` (502), and nothing is stored.
+
+### `GET /api/courses/{course_id}/resources/{resource_id}/summaries`
+
+`{"summaries": [...]}` lists every stored summary of the resource, newest first. Only the first has `is_latest: true`.
+
+### `POST /api/courses/{course_id}/questions`
+
+Body: `{"question": "..."}`, 1–2000 characters and not blank; extra fields are rejected (422).
+
+```json
+{
+  "status": "answered",
+  "reason": null,
+  "answer": "A base case stops the recursion [S1].",
+  "sources": [
+    { "id": "S1", "resource_id": "…", "resource_title": "Lecture 3: Recursion",
+      "location": { "start": {"page": 3}, "end": {"page": 4}, "label": "pp. 3–4" },
+      "excerpt": "Every recursive function needs a base case that stops the recursion…" }
+  ],
+  "removed_citations": 0,
+  "prompt_version": "course_qa.v1",
+  "resources_searched": 5, "resources_without_text": 1,
+  "operation_id": "…", "provider": "anthropic", "model": "…",
+  "usage": { "input_tokens": 2400, "output_tokens": 120 }
+}
+```
+
+When the materials don't support an answer, `status` is `"insufficient_evidence"`, `answer` is `null` and `sources` is empty. `reason` is one of:
+- `no_extracted_materials`: the course has no usable text;
+- `no_relevant_material`: nothing matched the question; no AI call was made;
+- `model_found_insufficient`: the model said the sources don't answer it;
+- `uncited_answer`: the reply had no valid citation, so it is not shown.
+
+`sources` lists only sources the answer actually cites. Citations to sources that were not given are removed and counted in `removed_citations`.
+

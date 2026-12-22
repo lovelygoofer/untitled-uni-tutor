@@ -174,6 +174,7 @@ function Row({
           {showSubmit ? (
             <SubmissionPanel
               assignmentId={a.id}
+              resources={[...resources.values()]}
               disabled={busy}
               onBusyChange={setSubmissionBusy}
               onSubmitted={refreshSubmitted}

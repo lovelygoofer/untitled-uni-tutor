@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 
+import { EvaluationPanel } from "@/components/courses/EvaluationPanel";
+import type { Resource } from "@/lib/api/courses";
 import { Button } from "@/components/ui/Button";
 import { errorMessage } from "@/lib/api/client";
 import {
@@ -129,6 +131,7 @@ function FileRow({
 }
 
 type PanelProps = {
+  resources?: Resource[];
   assignmentId: string;
   onSubmitted: () => Promise<void>;
   disabled?: boolean;
@@ -141,6 +144,7 @@ export function SubmissionPanel(props: PanelProps) {
 
 function AssignmentSubmissionPanel({
   assignmentId,
+  resources = [],
   onSubmitted,
   disabled = false,
   onBusyChange,
@@ -407,6 +411,7 @@ function AssignmentSubmissionPanel({
                   />
                 ))}
               </ul>
+              {s.status !== "draft" && <EvaluationPanel submissionId={s.id} resources={resources} disabled={busy || disabled} />}
             </div>
           ))}
         </div>

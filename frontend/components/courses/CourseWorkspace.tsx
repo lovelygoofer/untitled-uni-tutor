@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
+import { AIStudy } from "@/components/courses/AIStudy";
 import { AssignmentTable } from "@/components/courses/AssignmentTable";
 import { RunStatusPill } from "@/components/courses/ImportWizard";
 import { ResourceAccess } from "@/components/courses/ResourceAccess";
@@ -492,6 +493,7 @@ export function CourseWorkspace({
       </nav>
 
       <div id="course-section" className="space-y-4">
+        {tab === "overview" ? <AIStudy key={courseId} courseId={courseId} resources={resources} /> : null}
         {tab === "overview" ? (
           <div className="grid gap-4 lg:grid-cols-2">
             <Panel title="Study progress" icon="progress">

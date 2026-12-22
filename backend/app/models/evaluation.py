@@ -30,6 +30,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -152,3 +153,38 @@ class EvaluationItem(Base):
     alternative_method: Mapped[bool] = mapped_column(Boolean, default=False)
     operation_id: Mapped[str | None] = mapped_column(String(36))
     attempts: Mapped[int | None] = mapped_column(Integer)
+
+
+class EvaluationReview(Base):
+    """What the user did with an evaluation (spec §5, §10). Append-only.
+
+    The evaluation itself is never changed by a review: its review state is the
+    action of its most recent review (``unreviewed`` when it has none).
+    ``sequence`` orders all reviews (across evaluations) deterministically, which
+    the latest-accepted rule relies on.
+    """
+
+    __tablename__ = "evaluation_reviews"
+    __table_args__ = (
+        Index("idx_evaluation_reviews_evaluation", "evaluation_id", "sequence"),
+        UniqueConstraint("sequence", name="uq_evaluation_reviews_sequence"),
+        CheckConstraint("action IN ('accepted', 'challenged', 'dismissed')", name="action"),
+        CheckConstraint(
+            "previous_state IN ('unreviewed', 'accepted', 'challenged', 'dismissed')",
+            name="previous_state",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_id)
+    evaluation_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("evaluations.id", ondelete="RESTRICT")
+    )
+    sequence: Mapped[int] = mapped_column(Integer)
+    action: Mapped[str] = mapped_column(Text)
+    previous_state: Mapped[str] = mapped_column(Text)
+    comment: Mapped[str | None] = mapped_column(Text)
+    # [{"item_key": "1.b", "argument": "..."}] for challenges of specific items.
+    item_challenges: Mapped[list[dict[str, Any]]] = mapped_column(
+        "item_challenges_json", JSON, default=list
+    )
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)

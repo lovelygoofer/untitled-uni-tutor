@@ -4,7 +4,8 @@ Their foreign keys use RESTRICT, so deleting a course or a user-created
 assignment that has evaluations would fail in the database. The delete
 endpoints call ``remove_evaluations`` first: without explicit confirmation it
 refuses with ``has_evaluations`` (409); with it, the evaluations are deleted on
-purpose and an audit event records how many (without their content).
+purpose, together with their items and reviews, and an audit event records how
+many (without their content).
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.core.errors import AppError
 from app.models.audit_event import AuditEvent
 from app.models.course import Assignment
-from app.models.evaluation import Evaluation, EvaluationItem
+from app.models.evaluation import Evaluation, EvaluationItem, EvaluationReview
 from app.models.submission import Submission
 
 
@@ -44,7 +45,11 @@ def remove_evaluations(
             status_code=409,
             details={"evaluation_count": len(rows)},
         )
+    reviews = 0
     for row in rows:
+        reviews += db.execute(
+            delete(EvaluationReview).where(EvaluationReview.evaluation_id == row.id)
+        ).rowcount
         db.execute(delete(EvaluationItem).where(EvaluationItem.evaluation_id == row.id))
         db.delete(row)
         db.flush()
@@ -53,7 +58,7 @@ def remove_evaluations(
             event_type="evaluations_deleted",
             entity_type=entity_type,
             entity_id=entity_id,
-            event_data={"count": len(rows)},
+            event_data={"count": len(rows), "review_count": reviews},
         )
     )
     db.flush()

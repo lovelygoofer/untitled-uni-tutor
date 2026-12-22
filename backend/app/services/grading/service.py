@@ -191,14 +191,19 @@ class EvaluationService:
             superseded_by = db.scalars(
                 select(Evaluation.id).where(Evaluation.supersedes_evaluation_id == row.id)
             ).all()
-            return evaluation_json(
-                row,
-                items,
-                assignment_id=assignment.id,
-                course_id=course.id,
-                latest=row.id == latest,
-                superseded_by=list(superseded_by),
-            )
+            from app.services.grading.reviews import review_state
+
+            return {
+                **evaluation_json(
+                    row,
+                    items,
+                    assignment_id=assignment.id,
+                    course_id=course.id,
+                    latest=row.id == latest,
+                    superseded_by=list(superseded_by),
+                ),
+                "review_state": review_state(db, row.id),
+            }
 
     def history(self, submission_id: str) -> list[dict[str, Any]]:
         """Every evaluation of the submission, newest first (failed attempts included)."""
@@ -210,7 +215,13 @@ class EvaluationService:
                 .order_by(Evaluation.created_at.desc(), Evaluation.id.desc())
             ).all()
             latest = self._latest_completed_id(db, submission.id)
-            return [history_json(row, latest=row.id == latest) for row in rows]
+            from app.services.grading.reviews import review_states
+
+            states = review_states(db, [row.id for row in rows])
+            return [
+                {**history_json(row, latest=row.id == latest), "review_state": states[row.id]}
+                for row in rows
+            ]
 
     # -- grading ---------------------------------------------------------------
 
@@ -606,14 +617,17 @@ class EvaluationService:
                 item.evaluation_id = row.id
                 db.add(item)
             db.flush()
-            return evaluation_json(
-                row,
-                rows,
-                assignment_id=inputs.assignment_id,
-                course_id=inputs.course_id,
-                latest=True,
-                superseded_by=[],
-            )
+            return {
+                **evaluation_json(
+                    row,
+                    rows,
+                    assignment_id=inputs.assignment_id,
+                    course_id=inputs.course_id,
+                    latest=True,
+                    superseded_by=[],
+                ),
+                "review_state": "unreviewed",
+            }
 
     @staticmethod
     def _items(db: Session, evaluation_id: str) -> list[EvaluationItem]:

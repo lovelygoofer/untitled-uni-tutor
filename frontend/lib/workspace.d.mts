@@ -18,3 +18,7 @@ export function resourceAccess(resource: import("./api/courses").Resource): {
   href: string | null;
   label: string;
 };
+
+export function assignmentWorkspaceHref(courseId: string, assignmentId: string): string | null;
+export function workspaceSection(section: string | null, assignmentId: string | null): string;
+export function resourceCategory(resource: import("./api/courses").Resource): string;

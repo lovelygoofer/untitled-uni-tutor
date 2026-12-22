@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { assignmentWorkspaceHref } from "@/lib/workspace.mjs";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ApiError, apiGet, apiWrite } from "@/lib/api/client";
@@ -25,7 +27,7 @@ import {
   type Status,
 } from "@/lib/assignments.mjs";
 
-const field = "block w-full rounded border border-stone-300 bg-white p-2";
+const field = "block min-w-0 max-w-full w-full rounded border border-stone-300 bg-white p-2";
 const button = "rounded border border-stone-300 px-3 py-2 disabled:opacity-50";
 const label = (value: string) => value.replaceAll("_", " ");
 
@@ -364,7 +366,20 @@ export function AssignmentBoard() {
                 Status: {label(row.completion_status)} ·{" "}
                 {row.needs_review ? "Needs review" : "No review flag"}
               </p>
-              {row.instructions && <p className="whitespace-pre-wrap">{row.instructions}</p>}
+              {row.instructions && (
+                <details>
+                  <summary className="cursor-pointer">Assignment instructions</summary>
+                  <p className="mt-2 leading-relaxed whitespace-pre-wrap">{row.instructions}</p>
+                </details>
+              )}
+              {assignmentWorkspaceHref(row.course_id, row.id) &&
+              courses.some((c) => c.id === row.course_id) ? (
+                <Link className="underline" href={assignmentWorkspaceHref(row.course_id, row.id)!}>
+                  Open assignment and submissions
+                </Link>
+              ) : (
+                <p>Course unavailable</p>
+              )}
               <AssignmentEditor
                 key={JSON.stringify([row.personal_deadline, row.completion_status])}
                 row={row}

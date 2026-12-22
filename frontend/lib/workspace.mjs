@@ -66,3 +66,27 @@ export function resourceAccess(resource) {
     label: "External source · not saved locally" + (reason ? ": " + reason : ""),
   };
 }
+
+export function assignmentWorkspaceHref(courseId, assignmentId) {
+  const href = courseHref(courseId);
+  return href && assignmentId ? href + "?assignment=" + encodeURIComponent(assignmentId) : null;
+}
+
+export function workspaceSection(section, assignmentId) {
+  return sections.some((item) => item.id === section)
+    ? section
+    : assignmentId
+      ? "assignments"
+      : "overview";
+}
+
+export function resourceCategory(resource) {
+  if (["captions", "transcript"].includes(resource.category)) return resource.category;
+  const urls = [resource.source_file_url, resource.original_url];
+  if (
+    resource.expected_mime_type === "text/vtt" ||
+    urls.some((url) => typeof url === "string" && /\.(vtt|srt)(?:[?#]|$)/i.test(url))
+  )
+    return "captions";
+  return resource.category;
+}

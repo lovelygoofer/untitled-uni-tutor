@@ -76,7 +76,9 @@ function FileRow({
   return (
     <li className="py-1.5 text-sm">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-medium text-stone-800">{file.original_filename}</span>
+        <span className="max-w-full min-w-0 font-medium break-all text-stone-800">
+          {file.original_filename}
+        </span>
         <span className="text-xs text-stone-500">
           {formatBytes(file.size_bytes)} ·{" "}
           {EXTRACTION_LABEL[file.extraction_status] ?? file.extraction_status}
@@ -86,6 +88,7 @@ function FileRow({
             type="button"
             className="text-xs text-stone-500 underline"
             disabled={textLoading}
+            aria-label={`Show extracted text for ${file.original_filename}`}
             onClick={showText}
           >
             Show text
@@ -96,6 +99,7 @@ function FileRow({
             type="button"
             className="text-xs text-stone-700 underline"
             disabled={disabled}
+            aria-label={`Retry extraction for ${file.original_filename}`}
             onClick={() => onRetry(file.id)}
           >
             Retry extraction
@@ -106,6 +110,7 @@ function FileRow({
             type="button"
             className="text-xs text-red-700 underline"
             disabled={disabled}
+            aria-label={`Remove ${file.original_filename}`}
             onClick={() => onRemove(file.id)}
           >
             Remove
@@ -115,7 +120,7 @@ function FileRow({
       {textLoading ? <p role="status">Loading extracted text…</p> : null}
       {textError ? <p role="alert">{textError}</p> : null}
       {text ? (
-        <pre className="mt-1 max-h-48 overflow-auto rounded bg-white p-2 text-xs whitespace-pre-wrap text-stone-700 ring-1 ring-stone-200">
+        <pre className="mt-1 max-h-48 overflow-auto rounded bg-white p-2 text-xs break-all whitespace-pre-wrap text-stone-700 ring-1 ring-stone-200">
           {text}
         </pre>
       ) : null}
@@ -232,7 +237,7 @@ function AssignmentSubmissionPanel({
   }
 
   return (
-    <div className="mt-3 rounded-lg bg-stone-50 p-3">
+    <div className="mt-3 max-w-full min-w-0 rounded-lg bg-stone-50 p-3">
       <p className="text-xs font-semibold text-stone-700">
         {draft ? `Attempt ${draft.attempt_number} (draft)` : "Submit your work"}
       </p>
@@ -251,7 +256,7 @@ function AssignmentSubmissionPanel({
         </ul>
       ) : null}
       <div className="mt-2 flex flex-wrap items-center gap-3">
-        <label className="cursor-pointer text-xs font-medium text-stone-700 underline">
+        <label className="cursor-pointer rounded px-2 py-1 text-xs font-medium text-stone-700 underline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-stone-900">
           Add files (PDF, Word, images, text)
           <input
             type="file"
@@ -265,6 +270,10 @@ function AssignmentSubmissionPanel({
           />
         </label>
       </div>
+      <p className="text-xs text-stone-600">
+        Default server upload limit: 50 MiB per file; your installation may configure a different
+        limit.
+      </p>
       <label className="mt-2 block text-xs text-stone-600">
         <span className="block">Or type your answer (Markdown, LaTeX allowed)</span>
         <textarea
@@ -373,7 +382,11 @@ function AssignmentSubmissionPanel({
           </Button>
         </>
       ) : null}
-      {error ? <p className="mt-2 text-xs text-red-700">{error}</p> : null}
+      {error ? (
+        <p role="alert" className="mt-2 text-xs text-red-700">
+          Submission action failed: {error}
+        </p>
+      ) : null}
       {past.length ? (
         <div className="mt-3 border-t border-stone-200 pt-2">
           {past.map((s) => (

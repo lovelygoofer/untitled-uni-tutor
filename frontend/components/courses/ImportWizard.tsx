@@ -187,7 +187,7 @@ function SearchStep({
             onQueryChange(event.target.value);
           }}
           placeholder="18.01, single variable calculus, or https://ocw.mit.edu/courses/…"
-          className="min-w-64 flex-1 rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-stone-500 focus:outline-none"
+          className="min-w-0 flex-1 basis-48 rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-stone-500 focus:outline-none"
         />
         <PrimaryButton type="submit" disabled={busy || !query.trim()}>
           {busy ? "Searching…" : "Search"}
@@ -347,7 +347,15 @@ function ProgressPanel({
   }
 
   return (
-    <Panel title="Import progress" icon="refresh" action={<RunStatusPill status={run.status} />}>
+    <Panel
+      title="Import progress"
+      icon="refresh"
+      action={
+        <span role="status">
+          <RunStatusPill status={run.status} />
+        </span>
+      }
+    >
       {active ? (
         <>
           <p className="text-sm text-stone-700">
@@ -357,6 +365,7 @@ function ProgressPanel({
           <div
             className="mt-3 h-2 overflow-hidden rounded-full bg-stone-100"
             role="progressbar"
+            aria-label={`Import progress: ${PHASE_LABEL[phase] ?? phase}`}
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={percent ?? undefined}
@@ -420,7 +429,7 @@ function InventoryStep({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [showLinks, setShowLinks] = useState(false);
+  const [showLinks, setShowLinks] = useState(true);
   const [loadVersion, setLoadVersion] = useState(0);
   const inventoryTracker = useRef(createRequestTracker());
   const selectionLock = useRef(createActionLock());
@@ -479,6 +488,10 @@ function InventoryStep({
   const selectedBytes = (resources ?? [])
     .filter((r) => selected.has(r.id))
     .reduce((sum, r) => sum + (r.expected_size_bytes ?? 0), 0);
+
+  const unknownSizes = (resources ?? []).filter(
+    (r) => selected.has(r.id) && r.expected_size_bytes === null,
+  ).length;
 
   function toggle(id: string) {
     setSelected((prev) => {
@@ -607,7 +620,9 @@ function InventoryStep({
                   : "Finish without downloading"}
             </PrimaryButton>
             <span className="text-xs text-stone-500">
-              {selected.size ? `about ${formatBytes(selectedBytes)}` : "Everything stays as links."}
+              {selected.size
+                ? `${formatBytes(selectedBytes)} known${unknownSizes ? ` · ${unknownSizes} unknown size` : ""}`
+                : "Everything stays as links."}
             </span>
           </div>
         </>
@@ -690,7 +705,7 @@ export function ImportWizard() {
   const [pollError, setPollError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(() => params.get("q") ?? "");
   const [results, setResults] = useState<EditionCandidate[] | null>(null);
   const [resultQuery, setResultQuery] = useState("");
   const restoreTracker = useRef(createRequestTracker());
@@ -706,9 +721,11 @@ export function ImportWizard() {
       setRestoreState("ready");
       setRestoreError(null);
       if (next.id !== runParam)
-        router.replace(`/courses/import?run=${encodeURIComponent(next.id)}`);
+        router.replace(
+          `/courses/import?run=${encodeURIComponent(next.id)}&q=${encodeURIComponent(query)}`,
+        );
     },
-    [router, runParam],
+    [router, runParam, query],
   );
 
   // An already-loaded run must not be replaced by a redundant, potentially older GET.
@@ -862,7 +879,10 @@ export function ImportWizard() {
   ) : (
     <SearchStep
       query={query}
-      onQueryChange={setQuery}
+      onQueryChange={(value) => {
+        setQuery(value);
+        window.history.replaceState(null, "", `/courses/import?q=${encodeURIComponent(value)}`);
+      }}
       results={results}
       resultQuery={resultQuery}
       onResults={(submitted, candidates) => {

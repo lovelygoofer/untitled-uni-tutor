@@ -22,3 +22,47 @@ jobs:
           done
           npm test
           npm run check
+      - working-directory: frontend
+        run: |
+          npm install --no-save --package-lock=false playwright
+          npx playwright install chromium
+          npm run start -- --port 3000 > /tmp/frontend-48.log 2>&1 &
+          cat > browser-48.mjs <<'EOF'
+          import { chromium } from "playwright";
+          import assert from "node:assert/strict";
+          const browser = await chromium.launch({headless:true});
+          const page = await browser.newPage();
+          const long = "integration-" + "x".repeat(115) + ".txt";
+          const progress = {syllabus_total:0,syllabus_completed:0,assignments_total:1,assignments_completed:0,resources_total:1,resources_downloaded:0};
+          const course = {id:"c",title:"Course "+long,course_number:"18.01",instructors:[],progress,original_url:"https://example.com"};
+          const assignment = {id:"a",course_id:"c",title:long,kind:"other",source:"user",instructions:long,completion_status:"not_started",personal_deadline:"2027-01-01T00:00:00Z"};
+          const file = {id:"f",original_filename:long,size_bytes:100,extraction_status:"failed"};
+          const submissions = [{id:"d",attempt_number:1,status:"draft",files:[file]},{id:"s",attempt_number:2,status:"submitted",files:[{...file,id:"f2"}]}];
+          const resource = {id:"r",title:long,category:"lecture_video",original_url:"https://example.com/a.vtt",external_urls:{},download_status:"link_only"};
+          await page.route("http://localhost:8000/**", async route => {
+            const path = new URL(route.request().url()).pathname;
+            const data = path === "/api/courses/c" ? {...course,syllabus:[],assignments:[assignment]} : path === "/api/courses/c/resources" ? {resources:[resource]} : path === "/api/assignments/a/submissions" ? {submissions} : path === "/api/courses" ? {courses:[course]} : path === "/api/assignments" ? {assignments:[assignment]} : path === "/api/imports" ? {imports:[]} : {status:"ok",app:{name:"Tutor",version:"test",environment:"test"},database:{status:"ok"},checked_at:new Date().toISOString()};
+            await route.fulfill({json:data,headers:{"access-control-allow-origin":"*"}});
+          });
+          for(let i=0;i<30;i++){try{await page.goto("http://localhost:3000/courses/c?assignment=a");break}catch{await new Promise(r=>setTimeout(r,1000))}}
+          await page.getByRole("button",{name:"Submit work"}).click();
+          await page.getByText(long,{exact:true}).first().waitFor();
+          await page.locator('input[type=file]').waitFor({state:"attached"});
+          await page.getByText("Attempt 1 (draft)").waitFor();
+          for(const width of [360,390,768,1024,1440]){
+            await page.setViewportSize({width,height:900});
+            const actual=await page.evaluate(()=>document.documentElement.scrollWidth);
+            console.log("WIDTH",width,actual);
+            assert.ok(actual<=width,"overflow "+width+" "+actual);
+          }
+          await page.locator('input[type=file]').focus();
+          assert.equal(await page.locator('input[type=file]').evaluate(el=>getComputedStyle(el.parentElement).outlineStyle),"solid");
+          await page.getByRole("button",{name:/^Resources/}).focus();
+          await page.keyboard.press("Enter");
+          await page.getByRole("heading",{name:/Captions/}).waitFor();
+          await page.reload();
+          await page.getByRole("heading",{name:/Captions/}).waitFor();
+          console.log("BROWSER PASS: widths, upload focus, keyboard navigation and reload");
+          await browser.close();
+          EOF
+          node browser-48.mjs

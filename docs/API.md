@@ -93,3 +93,83 @@ Responds with **HTTP 200 whenever the API is running**; read `status` and `datab
 | `database.current_revision` | Migration the database is at (`null` if none have run). |
 | `database.head_revision` | Latest migration in the code. |
 | `database.migrations_up_to_date` | `true` when the two revisions match; `null` when the database is unavailable. |
+
+## Dates and deadlines (#47)
+
+The backend keeps three kinds of date apart. The rules live in `backend/app/services/deadlines.py`.
+
+| Value | Where | Stored and returned as | Editable |
+|---|---|---|---|
+| Official deadline | `original_deadline` on assignments and syllabus items | Exactly as the source gave it. OCW publishes none, so imported work has `null`; nothing is invented. | No (not part of any patch) |
+| Personal deadline | `personal_deadline` on assignments | An instant, stored in UTC and returned as ISO 8601 with an offset (`2027-01-02T04:45:00+00:00`). | Yes |
+| Planned date | `personal_scheduled_date` on syllabus items | A calendar date, exactly `YYYY-MM-DD`. It is never treated as an instant, so it is the same day in every time zone. | Yes |
+
+**Official deadlines** also come with `original_deadline_info`, so clients never have to parse them:
+
+- `kind: "date"`: a calendar date in `date`. It has no time zone; show it as a date.
+- `kind: "datetime"`: had an explicit offset. `datetime_utc` is the instant, and `time_zone` is `"UTC"`.
+- `kind: "floating"`: a date-time without an offset. The source did not say which zone it meant, so show `raw` as written.
+- `kind: "text"`: free text or an impossible date (`"Week 5"`, `"2027-02-30"`). Show `raw`; it is never parsed.
+
+**Setting a personal deadline** (`POST /api/courses/{id}/assignments`, `PATCH /api/assignments/{id}`) takes exactly one of:
+
+- `personal_deadline`: an ISO 8601 string with an offset. Values without an offset, and numbers (which could be seconds or milliseconds), are refused with `422 validation_error`.
+- `personal_deadline_local` + `time_zone`: a wall-clock time `YYYY-MM-DDTHH:MM[:SS]` and an IANA zone such as `America/New_York`. This is the form a browser should send, because the backend then checks daylight saving:
+  - A time the clocks skip (for example 2027-03-14 02:30 in New York) gives `422 nonexistent_local_time`. `details` holds `before_gap_utc` and `after_gap_utc`. Nothing is shifted silently.
+  - A time that happens twice (for example 2027-11-07 01:30 in New York) gives `422 ambiguous_local_time`, with `earlier_utc` and `later_utc` in `details`. To resolve it, send the same request again with `occurrence: "earlier"` or `"later"`.
+  - An unknown zone gives `422 invalid_time_zone`.
+
+`clear_deadline: true` removes the personal deadline. Sending it together with a new deadline is refused. A rejected patch changes nothing, including its other fields. Re-sending the current `completion_status` keeps `completed_at`.
+
+**Planned dates** accept only `YYYY-MM-DD`. Timestamps, numbers and impossible dates give `422`.
+
+**Deadline status.** Every assignment carries `deadline_status`. Responses that list assignments (`GET /api/assignments`, `GET /api/courses/{id}`) also carry `deadline_status_as_of`, the one UTC instant every status in that response was computed against. The status comes from the personal deadline only:
+
+| `deadline_status` | When |
+|---|---|
+| `closed` | `completion_status` is `completed` or `skipped`, whatever the deadline. |
+| `unscheduled` | No personal deadline. |
+| `overdue` | The personal deadline has been reached (`deadline <= deadline_status_as_of`). |
+| `upcoming` | The personal deadline is still in the future. |
+
+Official dates never make work overdue: OCW courses are archived editions, and a date-only value has no time zone that decides when its day ends. Clients should display personal deadlines in the browser's time zone and name that zone. They should label each status in text, not only by colour.
+
+## Resources, extraction and uploads (#49)
+
+Every resource (`GET /api/courses/{id}/resources`, `GET /api/imports/{id}/inventory`) has a `state`. The inventory's `inventory.states` counts use the same rule:
+
+| `state` | Meaning |
+|---|---|
+| `saved` | A local file exists (`file_id`). |
+| `link_only` | Kept as a link on purpose: a video, a restricted licence or too large. `download_error` says why. |
+| `unavailable` | The source has no file to download. |
+| `failed` | A download went wrong and can be retried. `download_error` says why. |
+| `selected` | Waiting to be downloaded. |
+| `not_selected` | Discovered but not chosen. |
+
+`removed_upstream` is reported alongside the state, never instead of it.
+
+For saved files, `extraction_status` is the newest extraction's status; it is `null` when nothing was extracted. Extraction is reported in the same way on submission files (`GET /api/assignments/{id}/submissions`, and the upload, typed-answer and retry responses) and on `GET /api/submission-files/{id}/text`:
+
+- `extraction_outcome`: `pending`, `processed`, `partial`, `no_text` (needs OCR, empty or unsupported), `failed` (failed, rejected or interrupted) or `not_requested`. An unknown status counts as `failed`, never as a success.
+- `extraction_error`: `{code, message}` explaining a result without full text. It uses the extraction's own first warning when there is one.
+- `extraction_retryable` (submission files only): `true` when `POST /api/submission-files/{id}/extraction` can run the extraction again.
+
+Caption files are recognised by MIME type (`text/vtt`, `application/x-subrip`, …) or, when the MIME type is missing or generic, by a `.vtt`/`.srt` file name. They get `kind` and `category` `captions`, even when the source tags them as lecture notes. Existing rows are reclassified on the next refresh; no migration rewrites them.
+
+### `GET /api/submissions/limits`
+
+The configured upload limits, so a client can check a file before Base64-encoding it:
+
+```json
+{
+  "max_file_bytes": 52428800,
+  "max_file_size_text": "50 MiB",
+  "max_request_bytes": 69970604,
+  "max_files_per_submission": 50,
+  "max_typed_answer_chars": 1000000,
+  "encoding": "base64"
+}
+```
+
+An upload over the limit gives `413 too_large`, with `details.max_file_bytes`.

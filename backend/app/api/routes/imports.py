@@ -16,6 +16,7 @@ from app.schemas.courses import (
     resource_json,
     run_json,
 )
+from app.services.extraction.outcome import latest_by_file
 from app.services.imports.service import ImportError_, ImportService, proposed_action
 from app.services.imports.worker import get_import_service
 from app.services.ordering import sort_resources
@@ -90,11 +91,17 @@ def get_inventory(run_id: str, db: Db, service: Service) -> dict[str, Any]:
         .order_by(Resource.category, Resource.created_at, Resource.provider_uid, Resource.id)
     ).all()
     syllabus = db.scalars(select(SyllabusItem).where(SyllabusItem.course_id == course.id)).all()
+    extractions = latest_by_file(db, {r.file_id for r in resources if r.file_id})
     items = []
     for res in sort_resources(resources, syllabus):
         proposal = proposed_action(res, course_hides=hides, max_bytes=max_bytes)
         items.append(
-            resource_json(res, proposed_action=proposal.action, proposal_reason=proposal.reason)
+            resource_json(
+                res,
+                extractions.get(res.file_id or ""),
+                proposed_action=proposal.action,
+                proposal_reason=proposal.reason,
+            )
         )
     return {"run": run_json(run), "course": course_json(course), "resources": items}
 

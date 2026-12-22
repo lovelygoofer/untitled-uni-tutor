@@ -12,12 +12,22 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
 from app.db.session import get_db
+from app.models.extraction import Extraction as ExtractionRow
 from app.models.submission import Submission, SubmissionFile
 from app.schemas.courses import StrictModel, iso
+from app.services.extraction.outcome import error_of, outcome_of
 from app.services.extraction.service import ExtractionService, get_extraction_service
-from app.services.submissions import SubmissionError, SubmissionService, get_submission_service
+from app.services.submissions import (
+    MAX_FILES_PER_SUBMISSION,
+    RETRYABLE_EXTRACTION,
+    SubmissionError,
+    SubmissionService,
+    get_submission_service,
+)
 
 router = APIRouter(tags=["submissions"])
+
+TYPED_ANSWER_MAX_CHARS = 1_000_000
 
 Db = Annotated[Session, Depends(get_db)]
 Service = Annotated[SubmissionService, Depends(get_submission_service)]
@@ -35,15 +45,33 @@ class FileUpload(StrictModel):
 
 
 class TypedAnswer(StrictModel):
-    text: str = Field(min_length=1, max_length=1_000_000)
+    text: str = Field(min_length=1, max_length=TYPED_ANSWER_MAX_CHARS)
     title: str | None = Field(default=None, max_length=80)
+
+
+MIB = 1024 * 1024
+
+
+def _body_limit(limit: int) -> int:
+    """The largest JSON body an upload of ``limit`` bytes can need (base64 + envelope)."""
+    return (limit + 2) // 3 * 4 + 64 * 1024
+
+
+def _size_text(size: int) -> str:
+    if size >= MIB:
+        return f"{size / MIB:g} MiB"
+    if size >= 1024:
+        return f"{size / 1024:g} KiB"
+    return f"{size} bytes"
 
 
 def _error(exc: SubmissionError) -> AppError:
     return AppError(exc.message, code=exc.code, status_code=exc.status_code)
 
 
-def file_json(row: SubmissionFile) -> dict[str, Any]:
+def file_json(row: SubmissionFile, db: Session) -> dict[str, Any]:
+    """A submission file; extraction state is reported apart from the upload itself."""
+    extraction = db.get(ExtractionRow, row.extraction_id) if row.extraction_id else None
     return {
         "id": row.id,
         "sequence": row.sequence,
@@ -51,6 +79,9 @@ def file_json(row: SubmissionFile) -> dict[str, Any]:
         "size_bytes": row.size_bytes,
         "detected_kind": row.detected_kind,
         "extraction_status": row.extraction_status,
+        "extraction_outcome": outcome_of(row.extraction_status),
+        "extraction_error": error_of(row.extraction_status, extraction),
+        "extraction_retryable": row.extraction_status in RETRYABLE_EXTRACTION,
         "extraction_id": row.extraction_id,
         "created_at": iso(row.created_at),
     }
@@ -70,7 +101,25 @@ def submission_json(db: Session, submission: Submission) -> dict[str, Any]:
         "notes": submission.notes,
         "submitted_at": iso(submission.submitted_at),
         "created_at": iso(submission.created_at),
-        "files": [file_json(f) for f in files],
+        "files": [file_json(f, db) for f in files],
+    }
+
+
+@router.get("/submissions/limits")
+def upload_limits(service: Service) -> dict[str, Any]:
+    """The configured upload limits, so a client can check a file before encoding it.
+
+    ``max_file_bytes`` applies to the decoded file; ``max_request_bytes`` is the
+    largest JSON request the upload endpoint reads.
+    """
+    limit = service.settings.upload_max_bytes
+    return {
+        "max_file_bytes": limit,
+        "max_file_size_text": _size_text(limit),
+        "max_request_bytes": _body_limit(limit),
+        "max_files_per_submission": MAX_FILES_PER_SUBMISSION,
+        "max_typed_answer_chars": TYPED_ANSWER_MAX_CHARS,
+        "encoding": "base64",
     }
 
 
@@ -96,18 +145,21 @@ def open_draft(assignment_id: str, body: DraftRequest, db: Db, service: Service)
 
 
 @router.post("/submissions/{submission_id}/files", status_code=201)
-async def upload_file(submission_id: str, request: Request, service: Service) -> dict[str, Any]:
+async def upload_file(
+    submission_id: str, request: Request, service: Service, db: Db
+) -> dict[str, Any]:
     """Upload one file as JSON: ``{"filename", "content_base64", "declared_mime"}``.
 
     JSON keeps uploads inside the local API's JSON-only rule (U5). The raw body is
     capped before parsing so an oversized request is never held in memory whole.
     """
     limit = service.settings.upload_max_bytes
-    body_limit = (limit + 2) // 3 * 4 + 64 * 1024
+    body_limit = _body_limit(limit)
     too_large = AppError(
-        f"The file is larger than the {max(1, limit // (1024 * 1024))} MiB upload limit.",
+        f"The file is larger than the {_size_text(limit)} upload limit.",
         code="too_large",
         status_code=413,
+        details={"max_file_bytes": limit},
     )
     declared = request.headers.get("content-length")
     if declared and declared.isdigit() and int(declared) > body_limit:
@@ -140,13 +192,15 @@ async def upload_file(submission_id: str, request: Request, service: Service) ->
         )
     except SubmissionError as exc:
         raise _error(exc) from exc
-    return file_json(row)
+    return file_json(row, db)
 
 
 @router.post("/submissions/{submission_id}/text", status_code=201)
-def add_typed_answer(submission_id: str, body: TypedAnswer, service: Service) -> dict[str, Any]:
+def add_typed_answer(
+    submission_id: str, body: TypedAnswer, service: Service, db: Db
+) -> dict[str, Any]:
     try:
-        return file_json(service.add_text(submission_id, body.text, body.title))
+        return file_json(service.add_text(submission_id, body.text, body.title), db)
     except SubmissionError as exc:
         raise _error(exc) from exc
 
@@ -180,10 +234,10 @@ def delete_draft(submission_id: str, service: Service) -> None:
 
 
 @router.post("/submission-files/{file_row_id}/extraction")
-def retry_extraction(file_row_id: str, service: Service) -> dict[str, Any]:
+def retry_extraction(file_row_id: str, service: Service, db: Db) -> dict[str, Any]:
     """Run text extraction again after it was interrupted or failed."""
     try:
-        return file_json(service.retry_extraction(file_row_id))
+        return file_json(service.retry_extraction(file_row_id), db)
     except SubmissionError as exc:
         raise _error(exc) from exc
 
@@ -194,10 +248,16 @@ def get_extracted_text(file_row_id: str, db: Db, extraction: Extraction) -> dict
     row = db.get(SubmissionFile, file_row_id)
     if row is None:
         raise AppError("File not found.", code="not_found", status_code=404)
+    stored = db.get(ExtractionRow, row.extraction_id) if row.extraction_id else None
+    state = {
+        "status": row.extraction_status,
+        "outcome": outcome_of(row.extraction_status),
+        "error": error_of(row.extraction_status, stored),
+    }
     if not row.extraction_id:
-        return {"status": row.extraction_status, "blocks": []}
+        return {**state, "blocks": []}
     blocks = extraction.blocks(row.extraction_id, limit=2000)
     return {
-        "status": row.extraction_status,
+        **state,
         "blocks": [{"type": b.block_type, "text": b.text, "location": b.location} for b in blocks],
     }

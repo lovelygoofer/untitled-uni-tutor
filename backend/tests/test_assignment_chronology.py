@@ -32,10 +32,17 @@ from tests.test_course_api import COURSE_URL, HEADERS
 
 
 class Ctx:
-    def __init__(self, client: TestClient, factory: sessionmaker[Session], service: ImportService):
+    def __init__(
+        self,
+        client: TestClient,
+        factory: sessionmaker[Session],
+        service: ImportService,
+        fake: FakeOcw,
+    ):
         self.client = client
         self.factory = factory
         self.service = service
+        self.fake = fake
 
     # -- helpers ---------------------------------------------------------------
 
@@ -92,11 +99,12 @@ def ctx(migrated_database_url: str, tmp_path: Path) -> Iterator[Ctx]:
         cache_dir=tmp_path / "cache",
     )
     store = FileStore(settings.resolved_storage_dir, factory)
+    fake = FakeOcw()
     service = ImportService(
         settings=settings,
         session_factory=factory,
         file_store=store,
-        fetcher=SafeFetcher(FetcherConfig(), transport=FakeOcw().transport(), sleep=lambda s: None),
+        fetcher=SafeFetcher(FetcherConfig(), transport=fake.transport(), sleep=lambda s: None),
     )
     run_inline(service)
     app = create_app(settings)
@@ -112,7 +120,7 @@ def ctx(migrated_database_url: str, tmp_path: Path) -> Iterator[Ctx]:
     with TestClient(
         app, base_url="http://localhost:8000", raise_server_exceptions=False, headers=HEADERS
     ) as client:
-        yield Ctx(client, factory, service)
+        yield Ctx(client, factory, service, fake)
     engine.dispose()
 
 

@@ -86,11 +86,22 @@ async function fixture() {
     else if (path === "/api/imports/run/inventory") data = { run, course, resources: [resource] };
     else if (path === "/api/imports/run/selection") {
       selected = request.postDataJSON().resource_ids;
-      data = { ...run, status: "downloading", progress: { phase: "downloading", done: 1, total: 2 } };
+      data = {
+        ...run,
+        status: "downloading",
+        progress: { phase: "downloading", done: 1, total: 2 },
+      };
     } else if (path === "/api/imports/run") {
-      data = selected ? { ...run, status: "downloading", progress: { phase: "downloading", done: 1, total: 2 } } : run;
+      data = selected
+        ? { ...run, status: "downloading", progress: { phase: "downloading", done: 1, total: 2 } }
+        : run;
     } else if (path === "/api/health") {
-      data = { status: "ok", app: { name: "Tutor", version: "test", environment: "test" }, database: { status: "ok" }, checked_at: new Date().toISOString() };
+      data = {
+        status: "ok",
+        app: { name: "Tutor", version: "test", environment: "test" },
+        database: { status: "ok" },
+        checked_at: new Date().toISOString(),
+      };
     } else throw new Error("Unexpected fixture API: " + path);
     await route.fulfill({ json: data, headers });
   });
@@ -104,7 +115,10 @@ async function tabTo(page, target) {
     if (await target.evaluate((el) => el === document.activeElement)) {
       const visible = await target.evaluate((el) => {
         const style = getComputedStyle(el);
-        return style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0 || style.boxShadow !== "none";
+        return (
+          (style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0) ||
+          style.boxShadow !== "none"
+        );
       });
       assert.ok(visible, "Missing visible focus: " + (await target.evaluate((el) => el.outerHTML)));
       return;
@@ -118,8 +132,17 @@ async function layout(page, name) {
     await page.setViewportSize({ width, height: 900 });
     const result = await page.evaluate(() => ({
       width: document.documentElement.scrollWidth,
-      clipped: [...document.querySelectorAll("main button, main input, main select, main textarea, main summary")]
-        .filter((el) => el.getClientRects().length && (el.getBoundingClientRect().right > innerWidth + 1 || el.getBoundingClientRect().left < -1))
+      clipped: [
+        ...document.querySelectorAll(
+          "main button, main input, main select, main textarea, main summary",
+        ),
+      ]
+        .filter(
+          (el) =>
+            el.getClientRects().length &&
+            (el.getBoundingClientRect().right > innerWidth + 1 ||
+              el.getBoundingClientRect().left < -1),
+        )
         .map((el) => el.outerHTML.slice(0, 180)),
     }));
     assert.ok(result.width <= width, name + " overflow " + width + ": " + result.width);

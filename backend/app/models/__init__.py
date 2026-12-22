@@ -10,6 +10,7 @@ from app.models.course import Assignment, Course, ImportRun, Resource, SyllabusI
 from app.models.extraction import Extraction, ExtractionBlock
 from app.models.stored_file import FileReference, StoredFile
 from app.models.submission import Submission, SubmissionFile
+from app.models.summary import ResourceSummary
 
 __all__ = [
     "AIOperation",
@@ -21,6 +22,7 @@ __all__ = [
     "FileReference",
     "ImportRun",
     "Resource",
+    "ResourceSummary",
     "StoredFile",
     "Submission",
     "SubmissionFile",

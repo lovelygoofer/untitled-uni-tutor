@@ -87,12 +87,24 @@ CREATE TABLE IF NOT EXISTS ai_operations (
  cost_estimate REAL, cost_currency TEXT, price_table_version TEXT
 );
 
+-- Generated summaries, stored apart from the material; regeneration adds rows.
+CREATE TABLE IF NOT EXISTS resource_summaries (
+ id TEXT PRIMARY KEY, resource_id TEXT NOT NULL REFERENCES resources(id) ON DELETE CASCADE,
+ extraction_id TEXT REFERENCES extractions(id) ON DELETE SET NULL, extraction_status TEXT NOT NULL,
+ source_partial INTEGER NOT NULL, source_char_count INTEGER NOT NULL,
+ chunk_count INTEGER NOT NULL CHECK (chunk_count >= 1), text TEXT NOT NULL CHECK (length(text) > 0),
+ prompt_version TEXT NOT NULL, provider_kind TEXT NOT NULL, model TEXT NOT NULL,
+ operation_ids_json TEXT NOT NULL, input_tokens INTEGER, output_tokens INTEGER,
+ created_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_syllabus_course_sequence ON syllabus_items(course_id, sequence_number);
 CREATE INDEX IF NOT EXISTS idx_assignments_course ON assignments(course_id);
 CREATE INDEX IF NOT EXISTS idx_resources_course_type ON resources(course_id, resource_type);
 CREATE INDEX IF NOT EXISTS idx_submissions_assignment ON submissions(assignment_id, submitted_at);
 CREATE INDEX IF NOT EXISTS idx_evaluations_submission ON evaluations(submission_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_events(created_at);
+CREATE INDEX IF NOT EXISTS idx_resource_summaries_resource_created ON resource_summaries(resource_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_ai_operations_started ON ai_operations(started_at);
 CREATE INDEX IF NOT EXISTS idx_ai_operations_task_started ON ai_operations(task, started_at);
 CREATE INDEX IF NOT EXISTS ix_file_references_file_id ON file_references(file_id);

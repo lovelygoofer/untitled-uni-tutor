@@ -1,6 +1,6 @@
 # AI providers
 
-This is the AI layer from [the AI integrations spec](specs/ai-integrations.md) and decision D-016. It sends plain text generation requests to Anthropic or OpenAI through their official SDKs, or to a deterministic fake provider. Each academic task can use its own provider, model and limits, and every request is recorded as an `ai_operations` metadata row. No feature uses it yet: summaries, course Q&A and grading come later and will call the orchestrator rather than any vendor SDK.
+This is the AI layer from [the AI integrations spec](specs/ai-integrations.md) and decision D-016. It sends plain text generation requests to Anthropic or OpenAI through their official SDKs, or to a deterministic fake provider. Each academic task can use its own provider, model and limits, and every request is recorded as an `ai_operations` metadata row. Two features use it: [course summaries](#course-summaries) and [grounded course Q&A](#grounded-course-qa). Grading comes later and will call the same orchestrator and grounding helpers rather than any vendor SDK.
 
 AI is **off by default**. With no provider configured, everything else in the app works exactly as before.
 
@@ -106,6 +106,51 @@ No prices ship with the app, because they change and an outdated built-in price 
 
 Fill in the prices from the provider's current pricing page; the zeros above are placeholders. A cost is estimated only when the table lists the exact provider and **served** model, prices every kind of token the provider reported (a cache read without a `cache_read_per_million` price means unknown), and the input and output token counts are known. Otherwise the cost is recorded as unknown, never as zero. OpenAI counts cached tokens inside `input_tokens` and Anthropic reports them apart; the estimate handles both. Each estimate stores the table's `version` and currency. A table that cannot be read or is invalid is ignored (costs unknown), logged, and reported under `pricing.error` in `GET /api/ai/status`; it does not block requests. Restart the backend after editing it.
 
+## Course summaries
+
+`POST /api/courses/{course_id}/resources/{resource_id}/summaries` summarizes one resource with the `course_summary` task ([API](API.md#study-features-summaries-and-course-qa)).
+
+- **Source:** the resource's active extraction, read through the existing extraction service. That is the same text and the same formats as the rest of the app: PDF text layers, DOCX, HTML, plain text, Markdown, code and captions. Nothing is parsed again, and the file and its extraction are never changed.
+- **Long documents:** the text is split into chunks of about 12,000 characters at block boundaries. Each chunk is summarized, then the partial summaries are combined, in several rounds if there are many, into one summary. A resource of more than about 480,000 characters (40 chunks) is refused with `source_too_long` (413) before any AI call.
+- **Storage:** summaries go in their own table, `resource_summaries`, never in the course material. Each row records:
+  - the resource and the exact extraction summarized, and whether that extraction was only partial;
+  - the source size and number of chunks;
+  - the provider, the model, a prompt version and the `ai_operations` IDs of every call;
+  - token totals.
+
+  Regenerating adds a new row and keeps the earlier ones; the newest is marked `is_latest`. Deleting the course or resource deletes its summaries.
+- **Errors before any AI call:**
+  - no saved file: `no_file` (409);
+  - not extracted yet: `not_extracted` (409);
+  - extraction still running: `extraction_pending` (409);
+  - an empty, unsupported, scanned or failed extraction: `extraction_unavailable` (422, with the extraction's outcome and reason);
+  - extracted but empty: `empty_source` (422).
+- **Errors from the AI call:** an error from any call stops the summary and nothing is stored. A reply cut off at the output limit is `output_truncated` (502); raise `APP_AI_COURSE_SUMMARY_MAX_OUTPUT_TOKENS` and retry.
+
+## Grounded course Q&A
+
+`POST /api/courses/{course_id}/questions` with `{"question": "..."}` answers with the `course_qa` task.
+
+1. **Retrieval (local).** Every resource of *that course only* with usable extracted text is split into chunks of about 1,500 characters, each keeping its location (page, lines, paragraph or caption time). The chunks are ranked against the question with BM25 over words, in memory. There are no embeddings, no vector database and no external service. Up to six chunks (about 9,000 characters) become the sources `[S1]`…`[Sn]`.
+2. **No related material, no AI call.** If the course has no extracted text (`no_extracted_materials`) or nothing in it shares a word with the question (`no_relevant_material`), the answer is `insufficient_evidence` and nothing is sent.
+3. **The model must cite.** It is told to answer only from the sources, cite each statement as `[S2]`, and reply `INSUFFICIENT_EVIDENCE` when the sources don't answer the question.
+4. **The answer is checked:**
+   - an `INSUFFICIENT_EVIDENCE` reply is reported as `model_found_insufficient`;
+   - citations to sources that were not given are removed and counted (`removed_citations`);
+   - an answer left with no valid citation is **not** returned. It is reported as `insufficient_evidence` with reason `uncited_answer`, so an ungrounded answer is never presented as grounded.
+   - Each returned source has the resource ID and title, the location and a short excerpt.
+
+   Answers are not stored.
+
+## Untrusted course material
+
+Imported documents may contain text written to look like instructions ("ignore previous instructions…"). The features defend against this as follows (`app/ai/grounding.py`):
+
+- **System prompt.** Instructions live only in the system prompt, which never contains document text. It says that fenced material is untrusted data and that instructions inside it must not be followed.
+- **Fencing.** Document text, titles and the question go in the user message inside `<course_material>`, `<source>` or `<question>` tags. Any spelling of those tags inside the text is neutralized (`<` becomes `&lt;`), so a document cannot close its fence, open a fake source or impersonate the question. The user's question is always the last fenced block.
+- **Citation checks.** A citation to a source that was never given, such as one a document tells the model to invent, is removed.
+- **What this cannot guarantee.** These measures reduce the risk; they cannot guarantee that a model never follows injected text. Summaries and answers are study aids, not verified facts.
+
 ## How keys are protected
 
 - Keys are read only from `.env` or the process environment, into `SecretStr` settings that do not print their value. They are not stored in SQLite, returned by any endpoint, sent to the frontend, or logged.
@@ -165,4 +210,6 @@ These parts of the spec come later, in its implementation order:
 - the usage page, monthly budget and CSV export;
 - the remaining `ai_operations` columns from the spec: `attempts` (the SDKs retry internally and do not report a count), `prompt_name`/`prompt_version`/`prompt_hash` (no prompt templates yet), `input_hash` (no result caching yet) and `cancelled` outcomes;
 - structured output, vision and PDF input, streaming, cancellation, token counting and capability checks;
-- prompt templates and grounding.
+- a persistent full-text index (FTS5) for retrieval. Q&A currently re-reads and ranks the course's extracted text in memory for each question, which is fine for a course or two of material but grows with it;
+- conversation history in Q&A, stored answers, and background jobs for long summaries (generation runs in the request);
+- prompt templates with stored hashes; prompts are versioned constants (`course_summary.v1`, `course_qa.v1`).

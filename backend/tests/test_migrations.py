@@ -30,6 +30,7 @@ def test_upgrade_creates_tables_and_downgrade_removes_them(database_url):
         "syllabus_items",
         "assignments",
         "resources",
+        "resource_summaries",
         "submissions",
         "submission_files",
     }

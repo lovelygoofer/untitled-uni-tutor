@@ -87,6 +87,7 @@ function AssignmentEditor({
           Completion status
           <select
             name="status"
+            aria-label="Completion status"
             value={draft.status}
             className={field}
             onChange={(event) =>
@@ -329,7 +330,12 @@ export function AssignmentBoard() {
           </label>
           <label>
             Completion status
-            <select className={field} value={status} onChange={(e) => setStatus(e.target.value)}>
+            <select
+              aria-label="Filter by completion status"
+              className={field}
+              value={status}
+              onChange={(e) => setStatus(e.target.value)}
+            >
               <option value="">All statuses</option>
               {statuses.map((item) => (
                 <option key={item} value={item}>

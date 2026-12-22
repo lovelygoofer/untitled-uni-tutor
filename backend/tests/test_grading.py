@@ -1265,7 +1265,8 @@ def test_evaluations_are_not_erased_by_cascades(ctx):
         event = s.scalars(
             select(AuditEvent).where(AuditEvent.event_type == "evaluations_deleted")
         ).one()
-        assert event.event_data == {"count": 1} and event.entity_id == ctx.course_id
+        assert event.event_data == {"count": 1, "review_count": 0}
+        assert event.entity_id == ctx.course_id
         assert s.scalar(select(func.count()).select_from(SubmissionFile)) == 0
 
 

@@ -393,6 +393,71 @@ For AI errors raised after something was sent, the attempt is stored as a `faile
 
 The full evaluation, as above.
 
+## Evaluation reviews
+
+The user reviews a completed evaluation by **accepting**, **challenging** or **dismissing** it (grading spec §5.3, §10). Each action is a new, append-only review record; the evaluation itself is never changed. The routes are scoped to the submission, so an evaluation of another submission returns 404. (The spec sketched `POST /api/evaluations/{id}/reviews`; the scoped path makes that association check explicit.) Evaluation responses (`GET /api/evaluations/{id}` and the submission's history) now include `review_state`: `unreviewed`, `accepted`, `challenged` or `dismissed`.
+
+### `POST /api/submissions/{submission_id}/evaluations/{evaluation_id}/reviews`
+
+```json
+{
+  "action": "challenged",
+  "comment": "Optional, ≤ 2000 characters",
+  "item_challenges": [ { "item_key": "1.b", "argument": "My answer is equivalent; see line 3." } ]
+}
+```
+
+`action` is `accepted`, `challenged` or `dismissed`. `item_challenges` (up to 50) is only allowed with `challenged`; each names a graded item of this evaluation once, with a non-empty argument. A challenge needs a comment or at least one item challenge. It returns **201** with the review: `id`, `evaluation_id`, `action`, `previous_state`, `comment`, `item_challenges`, `sequence`, `created_at` and the new `review_state`.
+
+The allowed transitions are:
+
+| Current state | Allowed actions |
+|---|---|
+| `unreviewed` | `accepted`, `challenged`, `dismissed` |
+| `accepted` | `challenged`, `dismissed` (the acceptance is withdrawn) |
+| `challenged` | `accepted`, `dismissed`, `challenged` (a further argument) |
+| `dismissed` | `accepted` (reconsidered) |
+
+| Status | `code` | When |
+|---|---|---|
+| 404 | `not_found` | Unknown submission, or the evaluation does not belong to it |
+| 409 | `evaluation_not_reviewable` | The evaluation is a failed attempt |
+| 409 | `invalid_review_transition` | The action is not allowed from the current state; `details.current_state` and `details.allowed_actions` say why |
+| 409 | `review_conflict` | Another review was recorded at the same moment; reload and retry |
+| 422 | `invalid_review` | A challenge without an argument, an unknown or repeated item key, or item challenges with another action |
+| 422 | `validation_error` | The body is invalid |
+
+A challenge does not start a reassessment by itself. To request one, call `POST /api/submissions/{id}/evaluations` with `supersedes_evaluation_id` and the argument as `reassessment_reason`.
+
+### `GET /api/submissions/{submission_id}/evaluations/{evaluation_id}/reviews`
+
+```json
+{ "evaluation_id": "…", "review_state": "accepted",
+  "allowed_actions": ["challenged", "dismissed"],
+  "reviews": [ { "id": "…", "action": "accepted", "previous_state": "unreviewed", "…": "…" } ] }
+```
+
+Reviews are listed oldest first. `allowed_actions` is empty for a failed evaluation.
+
+### `GET /api/assignments/{assignment_id}/accepted-evaluation`
+
+This returns the assignment's result under the **latest-accepted rule**. It considers every completed evaluation of every attempt, reassessments included:
+- **`status: "accepted"`:** the evaluation whose acceptance is the most recent, among evaluations whose current state is `accepted`. It is labelled "Accepted by you (AI-assisted, not an official grade)", and `accepted_review` is that acceptance.
+  - Challenging or dismissing it withdraws it, and the previous standing acceptance counts again.
+  - A newer evaluation does not replace it until the user accepts the newer one.
+- **`status: "not_accepted"`:** nothing is accepted. The newest completed evaluation that is not dismissed is shown with its `review_state`, for example as an "Unreviewed" badge.
+- **`status: "none"`:** there are no completed evaluations, or all are dismissed.
+
+```json
+{ "assignment_id": "…", "evaluations_considered": 3, "status": "accepted",
+  "label": "Accepted by you (AI-assisted, not an official grade)",
+  "evaluation": { "id": "…", "submission_id": "…", "attempt_number": 2, "review_state": "accepted",
+                  "total_marks": 5, "max_marks": 5, "official": false, "…": "…" },
+  "accepted_review": { "id": "…", "action": "accepted", "…": "…" } }
+```
+
+Each review writes an `evaluation_reviewed` audit event. It holds the review and evaluation IDs, the submission and assignment IDs, the action, the previous state, `has_comment` and `item_challenge_count`, but never the comment or argument text.
+
 ### Deleting records with evaluations
 
-`DELETE /api/courses/{id}` and `DELETE /api/assignments/{id}` return 409 `has_evaluations` (with `details.evaluation_count`) when they would remove evaluations. Add `?delete_evaluations=true` to delete those evaluations explicitly. An `evaluations_deleted` audit event records the count.
+`DELETE /api/courses/{id}` and `DELETE /api/assignments/{id}` return 409 `has_evaluations` (with `details.evaluation_count`) when they would remove evaluations. Add `?delete_evaluations=true` to delete those evaluations explicitly, together with their items and reviews. An `evaluations_deleted` audit event records the counts (`count`, `review_count`). Reviews use `RESTRICT` keys like evaluations, so no cascade can erase them.

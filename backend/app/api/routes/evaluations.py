@@ -8,12 +8,15 @@ error shape with the normalized kind as ``code``; when anything was sent, the
 failed attempt is stored and ``details.evaluation_id`` names it.
 """
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends
 from pydantic import Field
+from sqlalchemy.orm import Session
 
+from app.db.session import get_db
 from app.schemas.courses import StrictModel
+from app.services.grading import reviews
 from app.services.grading.service import (
     EvaluationRequest,
     EvaluationService,
@@ -24,6 +27,7 @@ from app.services.grading.structure import MAX_PARTS, MAX_PROMPT_CHARS, MAX_QUES
 router = APIRouter(tags=["evaluations"])
 
 Service = Annotated[EvaluationService, Depends(get_evaluation_service)]
+Db = Annotated[Session, Depends(get_db)]
 
 
 class PartIn(StrictModel):
@@ -77,3 +81,45 @@ def list_evaluations(submission_id: str, service: Service) -> dict[str, Any]:
 def get_evaluation(evaluation_id: str, service: Service) -> dict[str, Any]:
     """One evaluation with its items, evidence, references and provenance."""
     return service.get(evaluation_id)
+
+
+# ---------------------------------------------------------------- reviews
+
+
+class ItemChallengeIn(StrictModel):
+    item_key: str = Field(min_length=1, max_length=41)
+    argument: str = Field(min_length=1, max_length=reviews.MAX_COMMENT)
+
+
+class ReviewIn(StrictModel):
+    action: Literal["accepted", "challenged", "dismissed"]
+    comment: str | None = Field(default=None, max_length=reviews.MAX_COMMENT)
+    item_challenges: list[ItemChallengeIn] = Field(
+        default_factory=list, max_length=reviews.MAX_CHALLENGES
+    )
+
+
+@router.post("/submissions/{submission_id}/evaluations/{evaluation_id}/reviews", status_code=201)
+def create_review(submission_id: str, evaluation_id: str, body: ReviewIn, db: Db) -> dict[str, Any]:
+    """Accept, challenge or dismiss an evaluation. The evaluation is never changed;
+    the action is a new review record (and an audit event)."""
+    return reviews.create_review(
+        db,
+        submission_id,
+        evaluation_id,
+        action=body.action,
+        comment=body.comment,
+        item_challenges=[c.model_dump() for c in body.item_challenges],
+    )
+
+
+@router.get("/submissions/{submission_id}/evaluations/{evaluation_id}/reviews")
+def list_reviews(submission_id: str, evaluation_id: str, db: Db) -> dict[str, Any]:
+    """The evaluation's review history, oldest first, with its current review state."""
+    return reviews.review_history(db, submission_id, evaluation_id)
+
+
+@router.get("/assignments/{assignment_id}/accepted-evaluation")
+def accepted_evaluation(assignment_id: str, db: Db) -> dict[str, Any]:
+    """The assignment's result under the latest-accepted rule, across all attempts."""
+    return reviews.assignment_result(db, assignment_id)

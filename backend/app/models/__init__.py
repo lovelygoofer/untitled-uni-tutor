@@ -7,7 +7,7 @@ Import every model module here so ``Base.metadata`` knows about all tables
 from app.models.ai_operation import AIOperation
 from app.models.audit_event import AuditEvent
 from app.models.course import Assignment, Course, ImportRun, Resource, SyllabusItem
-from app.models.evaluation import Evaluation, EvaluationItem
+from app.models.evaluation import Evaluation, EvaluationItem, EvaluationReview
 from app.models.extraction import Extraction, ExtractionBlock
 from app.models.stored_file import FileReference, StoredFile
 from app.models.submission import Submission, SubmissionFile
@@ -20,6 +20,7 @@ __all__ = [
     "Course",
     "Evaluation",
     "EvaluationItem",
+    "EvaluationReview",
     "Extraction",
     "ExtractionBlock",
     "FileReference",

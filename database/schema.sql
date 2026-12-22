@@ -79,6 +79,16 @@ CREATE TABLE IF NOT EXISTS evaluation_items (
  CHECK (marks IS NULL OR (marks >= 0 AND max_marks IS NOT NULL AND marks <= max_marks))
 );
 
+-- Append-only review actions on evaluations (migration 0010). A review never changes
+-- the evaluation; its state is the latest action. RESTRICT key (decision G10).
+CREATE TABLE IF NOT EXISTS evaluation_reviews (
+ id TEXT PRIMARY KEY, evaluation_id TEXT NOT NULL REFERENCES evaluations(id) ON DELETE RESTRICT,
+ sequence INTEGER NOT NULL UNIQUE,
+ action TEXT NOT NULL CHECK (action IN ('accepted', 'challenged', 'dismissed')),
+ previous_state TEXT NOT NULL CHECK (previous_state IN ('unreviewed', 'accepted', 'challenged', 'dismissed')),
+ comment TEXT, item_challenges_json TEXT NOT NULL, created_at TEXT NOT NULL
+);
+
 -- Shared FileStore (#29, migration 0002). resources.local_relative_path/mime_type/sha256
 -- and submissions.local_relative_path above are superseded by a file_id that points here
 -- (docs/specs/file-ingestion.md section 4); they change when those features are built.
@@ -127,6 +137,7 @@ CREATE INDEX IF NOT EXISTS idx_resources_course_type ON resources(course_id, res
 CREATE INDEX IF NOT EXISTS idx_submissions_assignment ON submissions(assignment_id, submitted_at);
 CREATE INDEX IF NOT EXISTS idx_evaluations_submission_created ON evaluations(submission_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_evaluation_items_evaluation ON evaluation_items(evaluation_id, sequence);
+CREATE INDEX IF NOT EXISTS idx_evaluation_reviews_evaluation ON evaluation_reviews(evaluation_id, sequence);
 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_events(created_at);
 CREATE INDEX IF NOT EXISTS idx_resource_summaries_resource_created ON resource_summaries(resource_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_ai_operations_started ON ai_operations(started_at);

@@ -192,6 +192,13 @@ Without an official solution, the prompt says so and the validator rejects any s
 
 **Code** in a submission is read as text and never executed; the evaluation notes `code_not_executed`.
 
+**Reviews.** The user can **accept**, **challenge** or **dismiss** a completed evaluation ([API](API.md#evaluation-reviews)).
+- Each action is a new, append-only `evaluation_reviews` row (migration 0010). The evaluation is never changed.
+- An evaluation's review state is its latest action, or `unreviewed` when it has none.
+- Failed evaluations cannot be reviewed.
+- The assignment's result is the accepted evaluation with the **most recent acceptance**, across every attempt and reassessment (G3). Nothing is accepted automatically: a newer evaluation, such as a reassessment, does not replace an accepted one until the user accepts it.
+- Each review writes an `evaluation_reviewed` audit event with IDs, the action and counts. Comments and arguments are not copied into it.
+
 ## Untrusted course material
 
 Imported documents may contain text written to look like instructions ("ignore previous instructions…"). The features defend against this as follows (`app/ai/grounding.py`):
@@ -267,7 +274,7 @@ These parts of the spec come later, in its implementation order:
 - for grading (see [the grading spec](specs/grading.md)):
   - stored assignment versions and AI-suggested segmentation (the structure is sent with each request for now);
   - answer linking per item (the model locates answers in the whole submission and quotes them);
-  - reviews (accept, challenge, dismiss) and the latest-accepted rule;
+  - turning a challenge into a reassessment automatically (a challenge is recorded; the reassessment is requested separately, with the argument as `reassessment_reason`);
   - solution hiding and reveal;
   - the optional SymPy check and double-grading consistency check;
   - tombstones on permanent deletion;

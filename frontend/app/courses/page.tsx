@@ -19,7 +19,9 @@ export default function CoursesPage() {
           Import a course
         </Link>
       </div>
-      <Suspense fallback={<p role="status">Loading courses…</p>}><CourseLibrary /></Suspense>
+      <Suspense fallback={<p role="status">Loading courses…</p>}>
+        <CourseLibrary />
+      </Suspense>
     </>
   );
 }

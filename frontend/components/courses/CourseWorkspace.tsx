@@ -40,7 +40,6 @@ const LECTURE_CATEGORIES = new Set([
 ]);
 const READING_CATEGORIES = new Set(["reading"]);
 
-
 function groupByCategory(resources: Resource[], keep: (category: string) => boolean) {
   const map = new Map<string, Resource[]>();
   for (const r of resources) {
@@ -262,7 +261,7 @@ function NewAssignmentForm({
       onSubmit={submit}
       className="mt-4 flex flex-wrap items-end gap-2 border-t border-stone-100 pt-4"
     >
-      <label className="min-w-0 basis-48 flex-1 text-xs text-stone-600">
+      <label className="min-w-0 flex-1 basis-48 text-xs text-stone-600">
         <span className="block">New assignment</span>
         <input
           disabled={pending}
@@ -396,14 +395,26 @@ export function CourseWorkspace({
     return (
       <div role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
         Course unavailable: {error}{" "}
-        <Button onClick={() => { setError(null); setLoadVersion((v) => v + 1); }}>Retry loading course</Button>
+        <Button
+          onClick={() => {
+            setError(null);
+            setLoadVersion((v) => v + 1);
+          }}
+        >
+          Retry loading course
+        </Button>
         <Link href={backHref} className="underline">
           Return to My Courses
         </Link>
       </div>
     );
   }
-  if (!course) return <p role="status" className="text-sm text-stone-500">Loading course…</p>;
+  if (!course)
+    return (
+      <p role="status" className="text-sm text-stone-500">
+        Loading course…
+      </p>
+    );
 
   const p = course.progress;
   const counts: Partial<Record<Tab, string>> = {
@@ -459,16 +470,17 @@ export function CourseWorkspace({
         {error ? <p className="mt-2 text-sm text-red-700">{error}</p> : null}
       </header>
 
-      <nav
-        aria-label="Course sections"
-        className="flex flex-wrap gap-1 border-b border-stone-200"
-      >
+      <nav aria-label="Course sections" className="flex flex-wrap gap-1 border-b border-stone-200">
         {sections.map((section) => (
           <button
             key={section.id}
             type="button"
             aria-current={tab === section.id ? "page" : undefined}
-            onClick={() => { const next = new URLSearchParams(params.toString()); next.set("section", section.id); window.history.replaceState(null, "", `?${next.toString()}`); }}
+            onClick={() => {
+              const next = new URLSearchParams(params.toString());
+              next.set("section", section.id);
+              window.history.replaceState(null, "", `?${next.toString()}`);
+            }}
             className={`-mb-px border-b-2 px-3 py-2 text-sm ${tab === section.id ? "border-stone-900 font-medium text-stone-900" : "border-transparent text-stone-500 hover:text-stone-800"}`}
           >
             {section.label}

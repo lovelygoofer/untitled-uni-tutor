@@ -187,7 +187,7 @@ function SearchStep({
             onQueryChange(event.target.value);
           }}
           placeholder="18.01, single variable calculus, or https://ocw.mit.edu/courses/…"
-          className="min-w-0 basis-48 flex-1 rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-stone-500 focus:outline-none"
+          className="min-w-0 flex-1 basis-48 rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-stone-500 focus:outline-none"
         />
         <PrimaryButton type="submit" disabled={busy || !query.trim()}>
           {busy ? "Searching…" : "Search"}
@@ -347,7 +347,15 @@ function ProgressPanel({
   }
 
   return (
-    <Panel title="Import progress" icon="refresh" action={<span role="status"><RunStatusPill status={run.status} /></span>}>
+    <Panel
+      title="Import progress"
+      icon="refresh"
+      action={
+        <span role="status">
+          <RunStatusPill status={run.status} />
+        </span>
+      }
+    >
       {active ? (
         <>
           <p className="text-sm text-stone-700">
@@ -481,7 +489,9 @@ function InventoryStep({
     .filter((r) => selected.has(r.id))
     .reduce((sum, r) => sum + (r.expected_size_bytes ?? 0), 0);
 
-  const unknownSizes = (resources ?? []).filter((r) => selected.has(r.id) && r.expected_size_bytes === null).length;
+  const unknownSizes = (resources ?? []).filter(
+    (r) => selected.has(r.id) && r.expected_size_bytes === null,
+  ).length;
 
   function toggle(id: string) {
     setSelected((prev) => {
@@ -610,7 +620,9 @@ function InventoryStep({
                   : "Finish without downloading"}
             </PrimaryButton>
             <span className="text-xs text-stone-500">
-              {selected.size ? `${formatBytes(selectedBytes)} known${unknownSizes ? ` · ${unknownSizes} unknown size` : ""}` : "Everything stays as links."}
+              {selected.size
+                ? `${formatBytes(selectedBytes)} known${unknownSizes ? ` · ${unknownSizes} unknown size` : ""}`
+                : "Everything stays as links."}
             </span>
           </div>
         </>
@@ -709,7 +721,9 @@ export function ImportWizard() {
       setRestoreState("ready");
       setRestoreError(null);
       if (next.id !== runParam)
-        router.replace(`/courses/import?run=${encodeURIComponent(next.id)}&q=${encodeURIComponent(query)}`);
+        router.replace(
+          `/courses/import?run=${encodeURIComponent(next.id)}&q=${encodeURIComponent(query)}`,
+        );
     },
     [router, runParam, query],
   );
@@ -865,7 +879,10 @@ export function ImportWizard() {
   ) : (
     <SearchStep
       query={query}
-      onQueryChange={(value) => { setQuery(value); window.history.replaceState(null, "", `/courses/import?q=${encodeURIComponent(value)}`); }}
+      onQueryChange={(value) => {
+        setQuery(value);
+        window.history.replaceState(null, "", `/courses/import?q=${encodeURIComponent(value)}`);
+      }}
       results={results}
       resultQuery={resultQuery}
       onResults={(submitted, candidates) => {

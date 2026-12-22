@@ -106,7 +106,7 @@ function Row({
   return (
     <li className="py-3">
       <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
-        <div className="min-w-0 basis-full flex-1 lg:basis-64">
+        <div className="min-w-0 flex-1 basis-full lg:basis-64">
           <p
             className={`text-sm font-medium ${a.completion_status === "completed" ? "text-stone-400 line-through" : "text-stone-900"}`}
           >
@@ -127,7 +127,12 @@ function Row({
               ? ` · original due: ${a.original_deadline}`
               : " · no original deadline"}
           </p>
-          {a.instructions ? <details className="my-2 text-sm"><summary className="cursor-pointer font-medium">Assignment instructions</summary><p className="mt-2 whitespace-pre-wrap leading-relaxed">{a.instructions}</p></details> : null}
+          {a.instructions ? (
+            <details className="my-2 text-sm">
+              <summary className="cursor-pointer font-medium">Assignment instructions</summary>
+              <p className="mt-2 leading-relaxed whitespace-pre-wrap">{a.instructions}</p>
+            </details>
+          ) : null}
           <p className="mt-1 flex flex-wrap gap-3 text-xs">
             <ResourceLink
               resource={a.problem_resource_id ? resources.get(a.problem_resource_id) : undefined}

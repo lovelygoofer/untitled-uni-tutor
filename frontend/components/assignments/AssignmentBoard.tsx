@@ -366,8 +366,20 @@ export function AssignmentBoard() {
                 Status: {label(row.completion_status)} ·{" "}
                 {row.needs_review ? "Needs review" : "No review flag"}
               </p>
-              {row.instructions && <details><summary className="cursor-pointer">Assignment instructions</summary><p className="mt-2 whitespace-pre-wrap leading-relaxed">{row.instructions}</p></details>}
-              {assignmentWorkspaceHref(row.course_id, row.id) && courses.some((c) => c.id === row.course_id) ? <Link className="underline" href={assignmentWorkspaceHref(row.course_id, row.id)!}>Open assignment and submissions</Link> : <p>Course unavailable</p>}
+              {row.instructions && (
+                <details>
+                  <summary className="cursor-pointer">Assignment instructions</summary>
+                  <p className="mt-2 leading-relaxed whitespace-pre-wrap">{row.instructions}</p>
+                </details>
+              )}
+              {assignmentWorkspaceHref(row.course_id, row.id) &&
+              courses.some((c) => c.id === row.course_id) ? (
+                <Link className="underline" href={assignmentWorkspaceHref(row.course_id, row.id)!}>
+                  Open assignment and submissions
+                </Link>
+              ) : (
+                <p>Course unavailable</p>
+              )}
               <AssignmentEditor
                 key={JSON.stringify([row.personal_deadline, row.completion_status])}
                 row={row}

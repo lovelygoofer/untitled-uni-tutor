@@ -43,9 +43,22 @@ test("workspace navigation restores valid sections and assignment targets", asyn
 
 test("caption detection preserves explicit categories and identifies VTT and SRT", async () => {
   const { resourceCategory } = await import("../lib/workspace.mjs");
-  assert.equal(resourceCategory({ category: "transcript", original_url: "https://x/a.vtt" }), "transcript");
+  assert.equal(
+    resourceCategory({ category: "transcript", original_url: "https://x/a.vtt" }),
+    "transcript",
+  );
   for (const extension of ["vtt", "srt"]) {
-    assert.equal(resourceCategory({ category: "lecture_video", source_file_url: "https://x/a." + extension + "?v=1", expected_mime_type: "application/octet-stream" }), "captions");
+    assert.equal(
+      resourceCategory({
+        category: "lecture_video",
+        source_file_url: "https://x/a." + extension + "?v=1",
+        expected_mime_type: "application/octet-stream",
+      }),
+      "captions",
+    );
   }
-  assert.equal(resourceCategory({ category: "lecture_notes", original_url: "https://x/vtt.pdf" }), "lecture_notes");
+  assert.equal(
+    resourceCategory({ category: "lecture_notes", original_url: "https://x/vtt.pdf" }),
+    "lecture_notes",
+  );
 });

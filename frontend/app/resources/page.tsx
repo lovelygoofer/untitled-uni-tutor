@@ -12,8 +12,13 @@ export default function ResourcesPage() {
         title="Resources"
         description="Lecture notes, readings, videos and other course materials."
       />
-      <p>Resources are available within each course. A combined resource index is not implemented yet.</p>
-      <Link href="/courses" className="underline">Browse course resources</Link>
+      <p>
+        Resources are available within each course. A combined resource index is not implemented
+        yet.
+      </p>
+      <Link href="/courses" className="underline">
+        Browse course resources
+      </Link>
     </>
   );
 }

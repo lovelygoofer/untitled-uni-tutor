@@ -19,6 +19,7 @@ def test_upgrade_creates_tables_and_downgrade_removes_them(database_url):
     engine = create_db_engine(database_url)
 
     tables = {
+        "ai_operations",
         "audit_events",
         "stored_files",
         "file_references",

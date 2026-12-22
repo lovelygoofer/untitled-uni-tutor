@@ -21,10 +21,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.ai.base import redact
+from app.ai.orchestrator import AIOrchestrator, get_ai_orchestrator
 from app.ai.providers.anthropic import AnthropicProvider
 from app.ai.providers.fake import FakeProvider, FakeReply
 from app.ai.providers.openai import OpenAIProvider
-from app.ai.service import AIService, get_ai_service
+from app.ai.service import AIService
 from app.ai.types import AIError, GenerateRequest, Message
 from app.core.config import Settings, get_settings
 from app.main import create_app
@@ -627,7 +628,7 @@ def test_default_factories_build_real_adapters_from_settings():
             ai_openai_model="m",
         )
     )
-    assert isinstance(service._adapter("openai"), OpenAIProvider)  # built, nothing sent
+    assert isinstance(service._adapter("openai", None), OpenAIProvider)  # built, nothing sent
 
 
 # ---------------------------------------------------------------- secrets
@@ -669,7 +670,7 @@ def test_status_endpoint_reports_configuration_without_keys():
     )
     app = create_app(s)
     app.dependency_overrides[get_settings] = lambda: s
-    app.dependency_overrides[get_ai_service] = lambda: AIService(s)
+    app.dependency_overrides[get_ai_orchestrator] = lambda: AIOrchestrator(AIService(s), None)
     with TestClient(app, base_url="http://localhost:8000", headers=HEADERS) as client:
         response = client.get("/api/ai/status")
     assert response.status_code == 200

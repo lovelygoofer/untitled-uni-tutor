@@ -176,7 +176,7 @@ An upload over the limit gives `413 too_large`, with `details.max_file_bytes`.
 
 ### `GET /api/ai/status`
 
-Which AI provider and model are configured (see [AI.md](AI.md)). Keys are never returned, not even in part.
+Which AI provider and model are configured, each task's resolved profile, and the price table's state (see [AI.md](AI.md)). Keys, file paths and request content are never returned.
 
 ```json
 {
@@ -188,9 +188,29 @@ Which AI provider and model are configured (see [AI.md](AI.md)). Keys are never 
     "anthropic": { "external": true, "key_set": true, "model": "claude-opus-5-5" },
     "openai": { "external": true, "key_set": false, "model": null },
     "fake": { "external": false, "key_set": null, "model": "fake-model" }
+  },
+  "tasks": {
+    "course_summary": {
+      "task": "course_summary", "provider": "anthropic", "model": "claude-opus-5-5",
+      "max_output_tokens": 4096, "timeout_seconds": 60.0, "overrides": [],
+      "external": true, "ready": true, "problem": null
+    },
+    "assignment_evaluation": {
+      "task": "assignment_evaluation", "provider": "openai", "model": null,
+      "max_output_tokens": 4096, "timeout_seconds": 300.0,
+      "overrides": ["provider", "timeout_seconds"],
+      "external": true, "ready": false, "problem": "missing_credentials"
+    }
+  },
+  "pricing": {
+    "configured": true, "loaded": true, "error": null,
+    "version": "2026-12-22", "currency": "USD", "models": 1
   }
 }
 ```
 
-`ready` is true when the chosen provider has a model, plus a key and `allow_external` for external providers. It does not contact the provider, so a wrong key only shows up on the first real request (`auth_failed`).
+(`tasks` always lists all four tasks: `course_summary`, `course_qa`, `assignment_evaluation`, `explanation`; two are shown here.)
 
+- `ready` (global and per task) is true when the provider has a model, plus a key and `allow_external` for external providers. `problem` gives the reason otherwise: `not_configured`, `consent_required` or `missing_credentials`. It does not contact the provider, so a wrong key only shows up on the first real request (`auth_failed`).
+- `overrides` lists the values that come from the task's own `APP_AI_<TASK>_*` settings rather than the global ones.
+- `pricing.error` explains why a configured price table is not used; costs are then unknown.

@@ -34,6 +34,9 @@ DEFAULT_COURSE_RESOURCE_MAX_BYTES = 200 * MIB
 MAX_CONFIGURABLE_FILE_BYTES = 10 * 1024 * MIB
 
 
+AIProviderName = Literal["none", "fake", "anthropic", "openai"]
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=REPO_ROOT / ".env",
@@ -109,7 +112,7 @@ class Settings(BaseSettings):
     # APP_AI_ALLOW_EXTERNAL=true (D-016 A3: external AI is off by default). Keys are
     # read from the environment or the git-ignored .env only; they are never stored
     # in SQLite, returned by the API or logged. Model IDs are configuration, not code.
-    ai_provider: Literal["none", "fake", "anthropic", "openai"] = "none"
+    ai_provider: AIProviderName = "none"
     ai_allow_external: bool = False
     ai_anthropic_api_key: SecretStr | None = None
     ai_anthropic_model: str | None = Field(default=None, min_length=1, max_length=200)
@@ -120,6 +123,28 @@ class Settings(BaseSettings):
     ai_timeout_seconds: float = Field(default=60.0, gt=0, le=900)
     # Total attempts are 1 + this; the official SDKs back off between attempts.
     ai_max_retries: int = Field(default=2, ge=0, le=5)
+    # Per-task profiles (docs/AI.md). Each value is optional: an unset value uses the
+    # global setting above (provider, that provider's model, output limit, timeout).
+    # A task's provider may be "none" to switch AI off for that task only.
+    ai_course_summary_provider: AIProviderName | None = None
+    ai_course_summary_model: str | None = Field(default=None, min_length=1, max_length=200)
+    ai_course_summary_max_output_tokens: int | None = Field(default=None, gt=0, le=64_000)
+    ai_course_summary_timeout_seconds: float | None = Field(default=None, gt=0, le=900)
+    ai_course_qa_provider: AIProviderName | None = None
+    ai_course_qa_model: str | None = Field(default=None, min_length=1, max_length=200)
+    ai_course_qa_max_output_tokens: int | None = Field(default=None, gt=0, le=64_000)
+    ai_course_qa_timeout_seconds: float | None = Field(default=None, gt=0, le=900)
+    ai_assignment_evaluation_provider: AIProviderName | None = None
+    ai_assignment_evaluation_model: str | None = Field(default=None, min_length=1, max_length=200)
+    ai_assignment_evaluation_max_output_tokens: int | None = Field(default=None, gt=0, le=64_000)
+    ai_assignment_evaluation_timeout_seconds: float | None = Field(default=None, gt=0, le=900)
+    ai_explanation_provider: AIProviderName | None = None
+    ai_explanation_model: str | None = Field(default=None, min_length=1, max_length=200)
+    ai_explanation_max_output_tokens: int | None = Field(default=None, gt=0, le=64_000)
+    ai_explanation_timeout_seconds: float | None = Field(default=None, gt=0, le=900)
+    # Optional JSON price table you maintain (docs/AI.md#cost-estimates). Without it,
+    # or for a model it does not list, costs are recorded as unknown, never as zero.
+    ai_price_table_file: Path | None = None
 
     @field_validator("ai_anthropic_api_key", "ai_openai_api_key", mode="before")
     @classmethod
@@ -127,9 +152,20 @@ class Settings(BaseSettings):
         # "APP_AI_OPENAI_API_KEY=" in .env means "not set", not an empty key.
         return None if isinstance(value, str) and not value.strip() else value
 
-    @field_validator("ai_anthropic_model", "ai_openai_model", mode="before")
+    @field_validator(
+        "ai_anthropic_model",
+        "ai_openai_model",
+        "ai_price_table_file",
+        *(
+            f"ai_{task}_{name}"
+            for task in ("course_summary", "course_qa", "assignment_evaluation", "explanation")
+            for name in ("provider", "model", "max_output_tokens", "timeout_seconds")
+        ),
+        mode="before",
+    )
     @classmethod
     def _blank_model_is_unset(cls, value: object) -> object:
+        # An empty "APP_AI_COURSE_QA_MODEL=" line in .env means "use the default".
         return None if isinstance(value, str) and not value.strip() else value
 
     @field_validator("database_url")
@@ -166,6 +202,12 @@ class Settings(BaseSettings):
         if self.work_dir.is_absolute():
             return self.work_dir
         return (REPO_ROOT / self.work_dir).resolve()
+
+    @property
+    def resolved_ai_price_table_file(self) -> Path | None:
+        if self.ai_price_table_file is None or self.ai_price_table_file.is_absolute():
+            return self.ai_price_table_file
+        return (REPO_ROOT / self.ai_price_table_file).resolve()
 
     @property
     def cors_origin_list(self) -> list[str]:

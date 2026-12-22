@@ -76,11 +76,24 @@ CREATE TABLE IF NOT EXISTS audit_events (
  event_data_json TEXT, created_at TEXT NOT NULL
 );
 
+-- Metadata only: never prompts, documents, generated text or keys (docs/AI.md).
+CREATE TABLE IF NOT EXISTS ai_operations (
+ id TEXT PRIMARY KEY, task TEXT NOT NULL, feature_ref TEXT, provider_kind TEXT, is_local INTEGER,
+ model_requested TEXT, model_served TEXT, settings_json TEXT NOT NULL,
+ started_at TEXT NOT NULL, finished_at TEXT NOT NULL, latency_ms INTEGER,
+ outcome TEXT NOT NULL CHECK (outcome IN ('succeeded', 'failed')), error_kind TEXT, error_message TEXT,
+ stop_reason TEXT, stop_reason_raw TEXT, provider_request_id TEXT,
+ input_tokens INTEGER, output_tokens INTEGER, usage_json TEXT,
+ cost_estimate REAL, cost_currency TEXT, price_table_version TEXT
+);
+
 CREATE INDEX IF NOT EXISTS idx_syllabus_course_sequence ON syllabus_items(course_id, sequence_number);
 CREATE INDEX IF NOT EXISTS idx_assignments_course ON assignments(course_id);
 CREATE INDEX IF NOT EXISTS idx_resources_course_type ON resources(course_id, resource_type);
 CREATE INDEX IF NOT EXISTS idx_submissions_assignment ON submissions(assignment_id, submitted_at);
 CREATE INDEX IF NOT EXISTS idx_evaluations_submission ON evaluations(submission_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_events(created_at);
+CREATE INDEX IF NOT EXISTS idx_ai_operations_started ON ai_operations(started_at);
+CREATE INDEX IF NOT EXISTS idx_ai_operations_task_started ON ai_operations(task, started_at);
 CREATE INDEX IF NOT EXISTS ix_file_references_file_id ON file_references(file_id);
 CREATE INDEX IF NOT EXISTS idx_file_references_owner ON file_references(owner_type, owner_id);

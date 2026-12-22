@@ -4,12 +4,14 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends
 
-from app.ai.service import AIService, get_ai_service
+from app.ai.orchestrator import AIOrchestrator, get_ai_orchestrator
 
 router = APIRouter(tags=["ai"])
 
 
 @router.get("/ai/status")
-def ai_status(service: Annotated[AIService, Depends(get_ai_service)]) -> dict[str, Any]:
-    """Which provider and model are configured, and whether each key is set."""
-    return service.status()
+def ai_status(
+    orchestrator: Annotated[AIOrchestrator, Depends(get_ai_orchestrator)],
+) -> dict[str, Any]:
+    """The global provider and model, each task's resolved profile, and pricing."""
+    return orchestrator.status()

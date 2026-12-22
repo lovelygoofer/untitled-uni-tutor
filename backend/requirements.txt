@@ -19,3 +19,6 @@ soupsieve==4.1.5
 filetype==1.2.0
 # Course import (#31): outbound HTTP for the OpenCourseWare provider.
 httpx2==2.18.1
+# AI providers (D-016 A1/A10): the official SDKs, used only behind app/ai/.
+anthropic==2.24.0
+openai==3.74.1

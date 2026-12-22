@@ -2,10 +2,11 @@
 
 from fastapi import APIRouter
 
-from app.api.routes import courses, health, imports, submissions
+from app.api.routes import ai, courses, health, imports, submissions
 
 api_router = APIRouter(prefix="/api")
 api_router.include_router(health.router)
 api_router.include_router(imports.router)
 api_router.include_router(courses.router)
 api_router.include_router(submissions.router)
+api_router.include_router(ai.router)

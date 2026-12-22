@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import Field, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
@@ -103,6 +103,34 @@ class Settings(BaseSettings):
         default=2 * 1024 * MIB, gt=0, le=MAX_CONFIGURABLE_FILE_BYTES * 10
     )
     import_metadata_max_bytes: int = Field(default=20 * MIB, gt=0, le=1024 * MIB)
+
+    # AI providers (docs/specs/ai-integrations.md, D-016; setup in docs/AI.md).
+    # No provider is used until one is chosen here. External providers also need
+    # APP_AI_ALLOW_EXTERNAL=true (D-016 A3: external AI is off by default). Keys are
+    # read from the environment or the git-ignored .env only; they are never stored
+    # in SQLite, returned by the API or logged. Model IDs are configuration, not code.
+    ai_provider: Literal["none", "fake", "anthropic", "openai"] = "none"
+    ai_allow_external: bool = False
+    ai_anthropic_api_key: SecretStr | None = None
+    ai_anthropic_model: str | None = Field(default=None, min_length=1, max_length=200)
+    ai_openai_api_key: SecretStr | None = None
+    ai_openai_model: str | None = Field(default=None, min_length=1, max_length=200)
+    ai_fake_model: str = Field(default="fake-model", min_length=1, max_length=200)
+    ai_max_output_tokens: int = Field(default=4096, gt=0, le=64_000)
+    ai_timeout_seconds: float = Field(default=60.0, gt=0, le=900)
+    # Total attempts are 1 + this; the official SDKs back off between attempts.
+    ai_max_retries: int = Field(default=2, ge=0, le=5)
+
+    @field_validator("ai_anthropic_api_key", "ai_openai_api_key", mode="before")
+    @classmethod
+    def _blank_key_is_unset(cls, value: object) -> object:
+        # "APP_AI_OPENAI_API_KEY=" in .env means "not set", not an empty key.
+        return None if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("ai_anthropic_model", "ai_openai_model", mode="before")
+    @classmethod
+    def _blank_model_is_unset(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
 
     @field_validator("database_url")
     @classmethod

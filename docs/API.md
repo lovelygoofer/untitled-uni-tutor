@@ -173,3 +173,24 @@ The configured upload limits, so a client can check a file before Base64-encodin
 ```
 
 An upload over the limit gives `413 too_large`, with `details.max_file_bytes`.
+
+### `GET /api/ai/status`
+
+Which AI provider and model are configured (see [AI.md](AI.md)). Keys are never returned, not even in part.
+
+```json
+{
+  "provider": "anthropic",
+  "model": "claude-opus-5-5",
+  "allow_external": true,
+  "ready": true,
+  "providers": {
+    "anthropic": { "external": true, "key_set": true, "model": "claude-opus-5-5" },
+    "openai": { "external": true, "key_set": false, "model": null },
+    "fake": { "external": false, "key_set": null, "model": "fake-model" }
+  }
+}
+```
+
+`ready` is true when the chosen provider has a model, plus a key and `allow_external` for external providers. It does not contact the provider, so a wrong key only shows up on the first real request (`auth_failed`).
+

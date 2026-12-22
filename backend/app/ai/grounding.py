@@ -32,7 +32,18 @@ UNTRUSTED_MATERIAL_RULE = (
 
 # Tag names used to fence material. Any spelling of them inside untrusted text is
 # neutralized so the text cannot close its own fence or open a fake one.
-_FENCE_TAGS = ("course_material", "source", "question")
+_FENCE_TAGS = (
+    "course_material",
+    "source",
+    "question",
+    # grading (app/services/grading)
+    "assignment",
+    "submission",
+    "solution",
+    "rubric",
+    "student_note",
+    "previous_evaluation",
+)
 _FENCE_RE = re.compile(r"<(\s*/?\s*)(" + "|".join(_FENCE_TAGS) + r")\b", re.IGNORECASE)
 _SKIP_BLOCK_TYPES = frozenset({"page_break", "image"})
 

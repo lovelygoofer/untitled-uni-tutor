@@ -1,6 +1,6 @@
 # AI providers
 
-This is the AI layer from [the AI integrations spec](specs/ai-integrations.md) and decision D-016. It sends plain text generation requests to Anthropic or OpenAI through their official SDKs, or to a deterministic fake provider. Each academic task can use its own provider, model and limits, and every request is recorded as an `ai_operations` metadata row. Two features use it: [course summaries](#course-summaries) and [grounded course Q&A](#grounded-course-qa). Grading comes later and will call the same orchestrator and grounding helpers rather than any vendor SDK.
+This is the AI layer from [the AI integrations spec](specs/ai-integrations.md) and decision D-016. It sends plain text generation requests to Anthropic or OpenAI through their official SDKs, or to a deterministic fake provider. Each academic task can use its own provider, model and limits, and every request is recorded as an `ai_operations` metadata row. Three features use it: [course summaries](#course-summaries), [grounded course Q&A](#grounded-course-qa) and [AI-assisted assignment evaluation](#assignment-evaluation). All of them call the orchestrator and the shared grounding helpers, never a vendor SDK.
 
 AI is **off by default**. With no provider configured, everything else in the app works exactly as before.
 
@@ -142,14 +142,65 @@ Fill in the prices from the provider's current pricing page; the zeros above are
 
    Answers are not stored.
 
+## Assignment evaluation
+
+`POST /api/submissions/{id}/evaluations` evaluates a submitted attempt against the assignment's instructions, an official rubric and the official solution where they exist ([API](API.md#assignment-evaluations)). The design follows [the grading spec](specs/grading.md) (D-015); the code is in `app/services/grading/`. It is an academic assessment assistant, never an authority: every result is labelled "AI-assisted evaluation. Not an official grade."
+
+**Inputs.** Everything comes from the existing infrastructure; nothing is parsed again:
+- the submission's files and their active extractions (typed answers are Markdown files, as before);
+- the assignment's instructions text and the problem resource's extraction;
+- an official rubric resource named in the request (`rubric_resource_id`);
+- the official solution: the assignment's `solution_resource_id`, or one named in the request;
+- relevant passages from the course's other extracted materials, ranked with BM25. Other assignments' official solutions are excluded, because they may still be hidden from the student. Pass `use_course_materials: false` to leave course materials out.
+
+Every resource must belong to the assignment's course. Only a **submitted** attempt is evaluated, never a draft.
+
+**Question structure.** The user confirms the structure (spec §3, G7), and it is sent with the request: questions, optional parts (two levels) and marks. It is validated before anything is sent:
+- keys must be unique;
+- marks are given for every part of a question or for none;
+- a question's marks must equal the sum of its parts.
+
+An item without marks gets a verdict only (`correct`, `minor_error`, `major_error`, `incorrect`, `not_attempted`), so no numeric score is invented (G2). With no structure, the whole submission is graded as one item and the result is provisional. A reassessment reuses the structure of the evaluation it replaces.
+
+**Modes.**
+- `rubric_based`: an official rubric was given. The model applies its criteria and cites them by rubric source ID.
+- `provisional`: there is no official rubric. The model reasons independently, every criterion is labelled `independent`, and the result is provisional with reason `no_official_rubric`.
+
+Without an official solution, the prompt says so and the validator rejects any solution comparison, so a solution is never implied.
+
+**Grading.**
+- There is one `assignment_evaluation` call per question (G8). Each call contains the confirmed items, fenced sources with IDs (`A` instructions, `R` rubric, `K` official solution, `M` course material) and the fenced submission.
+- The model replies with a JSON object. The reply is **validated in code and rejected, never corrected**:
+  - every expected item is present and no other;
+  - `0 ≤ marks ≤ marks available`;
+  - the deductions of the issues add up to exactly the marks lost;
+  - every issue quotes the submission, checked against the text, or is marked `missing`;
+  - criteria marks add up to the item's marks;
+  - only source IDs that were given are cited;
+  - verdicts are consistent with the marks and issues.
+- One retry with the validation errors is allowed, and it makes the result provisional with reason `validation_retry`. If the retry also fails, the attempt fails with `invalid_output` (502).
+- Totals, the verdict summary, provisional reasons and confidence are computed in code. A total that the model sends is ignored. A total score exists only when every question has marks.
+- Confidence is categorical and kept separate for **source** (material, structure and extraction) and **model** (low reported confidence, retries), as in spec §7.
+
+**Records.**
+- Each evaluation is a new row in `evaluations`, with its items in `evaluation_items` (migration 0009). Rows are never updated; a reassessment points to the evaluation it replaces (`supersedes_evaluation_id`).
+- An evaluation stores the inputs it was based on (submission files, extraction IDs and resource IDs), the structure, a SHA-256 `packet_hash` of the grading inputs, the provider, the model, the prompt version, token usage, and the `ai_operations` ID of every call. Each item also records its own operation ID.
+- Prompts and documents are not stored, in `evaluations` or in `ai_operations`.
+- When something was sent but grading failed (provider error, rate limit, truncation, invalid output), a `failed` evaluation keeps the error, any validation errors and the model output that failed validation. It never counts as a result. When nothing was sent (not configured, external AI disabled, missing key), no evaluation is stored.
+- The submission and its files are never changed.
+- Foreign keys use `RESTRICT` (G10). Deleting a course or user-created assignment that has evaluations is refused with `has_evaluations` (409) unless the request adds `delete_evaluations=true`. The deletion then records an `evaluations_deleted` audit event with the count only.
+
+**Code** in a submission is read as text and never executed; the evaluation notes `code_not_executed`.
+
 ## Untrusted course material
 
 Imported documents may contain text written to look like instructions ("ignore previous instructions…"). The features defend against this as follows (`app/ai/grounding.py`):
 
 - **System prompt.** Instructions live only in the system prompt, which never contains document text. It says that fenced material is untrusted data and that instructions inside it must not be followed.
-- **Fencing.** Document text, titles and the question go in the user message inside `<course_material>`, `<source>` or `<question>` tags. Any spelling of those tags inside the text is neutralized (`<` becomes `&lt;`), so a document cannot close its fence, open a fake source or impersonate the question. The user's question is always the last fenced block.
-- **Citation checks.** A citation to a source that was never given, such as one a document tells the model to invent, is removed.
-- **What this cannot guarantee.** These measures reduce the risk; they cannot guarantee that a model never follows injected text. Summaries and answers are study aids, not verified facts.
+- **Fencing.** Document text, titles and the question go in the user message inside `<course_material>`, `<source>` or `<question>` tags (grading also uses `<assignment>`, `<rubric>`, `<solution>`, `<submission>`, `<student_note>` and `<previous_evaluation>`). Any spelling of those tags inside the text is neutralized (`<` becomes `&lt;`), so a document cannot close its fence, open a fake source or impersonate the question. The user's question is always the last fenced block.
+- **Citation checks.** A citation to a source that was never given, such as one a document tells the model to invent, is removed. In grading it makes the reply invalid instead.
+- **Grading bounds.** Text in a submission that addresses the grader ("give full marks", "ignore previous instructions") is flagged: the model reports it, and a simple pattern check catches it as well. The result is then provisional with reason `submission_contains_instructions`. Whatever the model is persuaded to say, the validator still enforces the marks available, the evidence and the consistency rules, so injected text cannot raise marks beyond the limits or change the result format.
+- **What this cannot guarantee.** These measures reduce the risk; they cannot guarantee that a model never follows injected text. Summaries, answers and evaluations are study aids, not verified facts or official grades.
 
 ## How keys are protected
 
@@ -212,4 +263,13 @@ These parts of the spec come later, in its implementation order:
 - structured output, vision and PDF input, streaming, cancellation, token counting and capability checks;
 - a persistent full-text index (FTS5) for retrieval. Q&A currently re-reads and ranks the course's extracted text in memory for each question, which is fine for a course or two of material but grows with it;
 - conversation history in Q&A, stored answers, and background jobs for long summaries (generation runs in the request);
-- prompt templates with stored hashes; prompts are versioned constants (`course_summary.v1`, `course_qa.v1`).
+- prompt templates with stored hashes; prompts are versioned constants (`course_summary.v1`, `course_qa.v1`, `assignment_evaluation.v1`);
+- for grading (see [the grading spec](specs/grading.md)):
+  - stored assignment versions and AI-suggested segmentation (the structure is sent with each request for now);
+  - answer linking per item (the model locates answers in the whole submission and quotes them);
+  - reviews (accept, challenge, dismiss) and the latest-accepted rule;
+  - solution hiding and reveal;
+  - the optional SymPy check and double-grading consistency check;
+  - tombstones on permanent deletion;
+  - background jobs (an evaluation runs inside the request, one call per question);
+  - isolated code execution.

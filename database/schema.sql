@@ -43,17 +43,40 @@ CREATE TABLE IF NOT EXISTS submissions (
  status TEXT NOT NULL DEFAULT 'submitted', extracted_text_path TEXT, notes TEXT
 );
 
+-- AI-assisted evaluations (migration 0009, docs/specs/grading.md section 5). Immutable
+-- records; a reassessment is a new row that points to the one it replaces. RESTRICT keys
+-- (decision G10): evaluations are never erased by a cascade. The `submissions` table above
+-- is the original draft; the migrated table is in migration 0005.
 CREATE TABLE IF NOT EXISTS evaluations (
- id TEXT PRIMARY KEY, submission_id TEXT NOT NULL REFERENCES submissions(id) ON DELETE CASCADE,
- total_score REAL, maximum_score REAL,
- status TEXT NOT NULL, confidence REAL, provider TEXT, model TEXT,
- prompt_version TEXT, feedback_markdown TEXT, created_at TEXT NOT NULL
+ id TEXT PRIMARY KEY, submission_id TEXT NOT NULL REFERENCES submissions(id) ON DELETE RESTRICT,
+ state TEXT NOT NULL CHECK (state IN ('completed', 'failed')),
+ mode TEXT NOT NULL CHECK (mode IN ('rubric_based', 'provisional')),
+ basis_rubric INTEGER NOT NULL, basis_solution INTEGER NOT NULL, basis_independent INTEGER NOT NULL,
+ provisional INTEGER NOT NULL, provisional_reasons_json TEXT NOT NULL, notes_json TEXT NOT NULL,
+ source_confidence TEXT, model_confidence TEXT, confidence TEXT,
+ total_marks REAL, max_marks REAL,
+ verdict_summary_json TEXT, summary_md TEXT, strengths_json TEXT NOT NULL, improvements_json TEXT NOT NULL,
+ structure_json TEXT NOT NULL, structure_source TEXT NOT NULL, inputs_json TEXT NOT NULL, packet_hash TEXT,
+ context_note TEXT, supersedes_evaluation_id TEXT REFERENCES evaluations(id) ON DELETE RESTRICT,
+ reassessment_reason TEXT, prompt_version TEXT NOT NULL, provider_kind TEXT, model TEXT,
+ operation_ids_json TEXT NOT NULL, input_tokens INTEGER, output_tokens INTEGER,
+ error_code TEXT, error_message TEXT, validation_errors_json TEXT, raw_output TEXT,
+ created_at TEXT NOT NULL,
+ CHECK (total_marks IS NULL OR (total_marks >= 0 AND max_marks IS NOT NULL AND total_marks <= max_marks))
 );
 
 CREATE TABLE IF NOT EXISTS evaluation_items (
- id TEXT PRIMARY KEY, evaluation_id TEXT NOT NULL REFERENCES evaluations(id) ON DELETE CASCADE,
- question_key TEXT NOT NULL, score REAL, maximum_score REAL, rationale TEXT,
- detected_errors_json TEXT, uncertainty_notes TEXT
+ id TEXT PRIMARY KEY, evaluation_id TEXT NOT NULL REFERENCES evaluations(id) ON DELETE RESTRICT,
+ sequence INTEGER NOT NULL, key TEXT NOT NULL, question_key TEXT NOT NULL, part_key TEXT,
+ level TEXT NOT NULL CHECK (level IN ('question', 'part')), graded INTEGER NOT NULL,
+ verdict TEXT, marks REAL, max_marks REAL, answer_found INTEGER, rationale_md TEXT,
+ correct_aspects_json TEXT NOT NULL, issues_json TEXT NOT NULL, criteria_json TEXT NOT NULL,
+ solution_comparison TEXT, references_json TEXT NOT NULL,
+ strengths_json TEXT NOT NULL, improvements_json TEXT NOT NULL,
+ model_confidence TEXT, uncertainty_md TEXT, ambiguous_question INTEGER NOT NULL,
+ suspected_instructions INTEGER NOT NULL, alternative_method INTEGER NOT NULL,
+ operation_id TEXT, attempts INTEGER,
+ CHECK (marks IS NULL OR (marks >= 0 AND max_marks IS NOT NULL AND marks <= max_marks))
 );
 
 -- Shared FileStore (#29, migration 0002). resources.local_relative_path/mime_type/sha256
@@ -102,7 +125,8 @@ CREATE INDEX IF NOT EXISTS idx_syllabus_course_sequence ON syllabus_items(course
 CREATE INDEX IF NOT EXISTS idx_assignments_course ON assignments(course_id);
 CREATE INDEX IF NOT EXISTS idx_resources_course_type ON resources(course_id, resource_type);
 CREATE INDEX IF NOT EXISTS idx_submissions_assignment ON submissions(assignment_id, submitted_at);
-CREATE INDEX IF NOT EXISTS idx_evaluations_submission ON evaluations(submission_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_evaluations_submission_created ON evaluations(submission_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_evaluation_items_evaluation ON evaluation_items(evaluation_id, sequence);
 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_events(created_at);
 CREATE INDEX IF NOT EXISTS idx_resource_summaries_resource_created ON resource_summaries(resource_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_ai_operations_started ON ai_operations(started_at);

@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   frontend:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
       run:
@@ -25,3 +25,12 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run check
+      - run: npm install --no-save --package-lock=false playwright@1.58.2
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          npm run start -- --port 3000 > /tmp/tutor-browser.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:3000 >/dev/null; then break; fi
+            sleep 1
+          done
+          node browser/accessibility.mjs

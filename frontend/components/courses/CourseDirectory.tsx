@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useSearchParams } from "next/navigation";
 
 import { EmptyState } from "@/components/ui/EmptyState";
 import { courseHref, filterCourses, type CourseSummary } from "@/lib/workspace.mjs";
@@ -13,7 +13,7 @@ export type DirectoryState =
   | { status: "ready"; courses: readonly CourseSummary[] };
 
 export function CourseDirectory({ state }: { state: DirectoryState }) {
-  const [query, setQuery] = useState(() => typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("q") ?? "");
+  const query = useSearchParams().get("q") ?? "";
 
   if (state.status === "unavailable") {
     return (
@@ -47,7 +47,7 @@ export function CourseDirectory({ state }: { state: DirectoryState }) {
         Find a course
         <input
           value={query}
-          onChange={(event) => { setQuery(event.target.value); window.history.replaceState(null, "", `/courses?q=${encodeURIComponent(event.target.value)}`); }}
+          onChange={(event) => { window.history.replaceState(null, "", `/courses?q=${encodeURIComponent(event.target.value)}`); }}
           className="mt-2 block w-full rounded-lg border border-stone-300 bg-white p-2"
           placeholder="Title, code or edition"
         />

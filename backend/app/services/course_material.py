@@ -9,6 +9,7 @@ and its extraction are never changed. A resource without usable text gets an
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -66,9 +67,20 @@ def unusable_reason(
             code="no_file",
             status_code=409,
         )
-    if extraction.active_extraction(resource.file_id) is not None:
+    return file_unusable_reason(db, extraction, resource.file_id)
+
+
+def file_unusable_reason(
+    db: Session, extraction: ExtractionService, file_id: str
+) -> AppError | None:
+    """Why the stored file has no usable extracted text, or ``None`` if it has some.
+
+    Shared by course resources and submission files (grading), so both explain a
+    missing, pending, empty, unsupported or failed extraction the same way.
+    """
+    if extraction.active_extraction(file_id) is not None:
         return None
-    latest = latest_by_file(db, {resource.file_id}).get(resource.file_id)
+    latest = latest_by_file(db, {file_id}).get(file_id)
     if latest is None:
         return AppError(
             "The file has not been processed for text yet.", code="not_extracted", status_code=409
@@ -95,16 +107,11 @@ def unusable_reason(
     )
 
 
-def load_resource_text(
-    db: Session, extraction: ExtractionService, resource: Resource
-) -> ResourceText:
-    """The resource's active extraction as blocks. Raises ``AppError`` if unusable."""
-    problem = unusable_reason(db, extraction, resource)
-    if problem is not None:
-        raise problem
-    assert resource.file_id is not None
-    active = extraction.active_extraction(resource.file_id)
-    assert active is not None
+def active_blocks(extraction: ExtractionService, file_id: str) -> tuple[Any, list[SourceBlock]]:
+    """The file's active extraction summary and its text blocks (may be empty)."""
+    active = extraction.active_extraction(file_id)
+    if active is None:
+        raise LookupError(file_id)
     views = []
     offset = 0
     while True:
@@ -113,7 +120,18 @@ def load_resource_text(
         if len(page) < _PAGE:
             break
         offset += _PAGE
-    blocks = blocks_to_sources(views)
+    return active, blocks_to_sources(views)
+
+
+def load_resource_text(
+    db: Session, extraction: ExtractionService, resource: Resource
+) -> ResourceText:
+    """The resource's active extraction as blocks. Raises ``AppError`` if unusable."""
+    problem = unusable_reason(db, extraction, resource)
+    if problem is not None:
+        raise problem
+    assert resource.file_id is not None
+    active, blocks = active_blocks(extraction, resource.file_id)
     if not blocks:
         raise AppError(
             "The extracted text of this resource is empty.",

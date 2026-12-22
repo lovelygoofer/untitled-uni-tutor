@@ -1,6 +1,6 @@
 # Specification: Explainable Hybrid Assignment Grading
 
-**Issue:** #8 · **Parent:** #4 · **Status:** Approved at specification level (D-015 in `docs/DECISIONS.md`); not yet implemented
+**Issue:** #8 · **Parent:** #4 · **Status:** Approved at specification level (D-015 in `docs/DECISIONS.md`). Implemented so far: per-question AI evaluation of submitted attempts against a structure confirmed per request, `rubric_based`/`provisional` modes, deterministic validation with one retry, code-computed totals, provisional reasons and split confidence, immutable `evaluations`/`evaluation_items` records with reassessment links and `RESTRICT` retention; see `docs/AI.md#assignment-evaluation` for what is not implemented yet
 **Depends on:** course importer (#5), file ingestion (#6), AI integrations (#7, proposed in `ai-integrations.md`) · **Consumed by:** analytics (#9, read-only)
 
 This document turns issue #8 into an implementable design. Section 12 lists the decisions, which the owner answered on PR #26. Where grading needs something from #7, the requirement is stated in section 9 so that #7 can be written to meet it.

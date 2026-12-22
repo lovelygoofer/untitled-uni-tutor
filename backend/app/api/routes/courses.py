@@ -35,6 +35,7 @@ from app.services.extraction.outcome import latest_by_file
 from app.services.files import get_file_store
 from app.services.files.store import FileStore
 from app.services.files.types import FileOwnerRef
+from app.services.grading.retention import remove_evaluations
 from app.services.imports.service import ImportError_, ImportService
 from app.services.imports.worker import get_import_service
 from app.services.ordering import sort_resources
@@ -181,8 +182,17 @@ def refresh_course(course_id: str, db: Db, service: Service) -> dict[str, Any]:
 
 
 @router.delete("/courses/{course_id}", status_code=204)
-def delete_course(course_id: str, db: Db, store: Store) -> None:
-    """Remove a course, its rows and its submissions; files go when nothing else uses them."""
+def delete_course(
+    course_id: str,
+    db: Db,
+    store: Store,
+    delete_evaluations: Annotated[bool, Query()] = False,
+) -> None:
+    """Remove a course, its rows and its submissions; files go when nothing else uses them.
+
+    AI evaluations are academic records: if the course has any, the request is
+    refused unless ``delete_evaluations=true`` confirms deleting them too.
+    """
     course = _course_or_404(db, course_id)
     active = db.scalars(
         select(ImportRun).where(
@@ -192,6 +202,15 @@ def delete_course(course_id: str, db: Db, store: Store) -> None:
     ).first()
     if active is not None:
         raise AppError("Cancel the running import first.", code="import_running", status_code=409)
+    remove_evaluations(
+        db,
+        assignment_ids=list(
+            db.scalars(select(Assignment.id).where(Assignment.course_id == course_id))
+        ),
+        confirmed=delete_evaluations,
+        entity_type="course",
+        entity_id=course_id,
+    )
     for res in db.scalars(select(Resource).where(Resource.course_id == course_id)):
         if res.file_id:
             file_id = res.file_id
@@ -372,7 +391,9 @@ def patch_assignment(assignment_id: str, body: AssignmentPatch, db: Db) -> dict[
 
 
 @router.delete("/assignments/{assignment_id}", status_code=204)
-def delete_assignment(assignment_id: str, db: Db) -> None:
+def delete_assignment(
+    assignment_id: str, db: Db, delete_evaluations: Annotated[bool, Query()] = False
+) -> None:
     asg = db.get(Assignment, assignment_id)
     if asg is None:
         raise AppError("Assignment not found.", code="not_found", status_code=404)
@@ -382,5 +403,12 @@ def delete_assignment(assignment_id: str, db: Db) -> None:
             code="not_deletable",
             status_code=409,
         )
+    remove_evaluations(
+        db,
+        assignment_ids=[asg.id],
+        confirmed=delete_evaluations,
+        entity_type="assignment",
+        entity_id=asg.id,
+    )
     db.delete(asg)
     db.commit()

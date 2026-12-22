@@ -27,6 +27,7 @@ ErrorKind = Literal[
     "malformed_response",  # the provider answered with something we cannot use
     "provider_error",  # any other provider error (4xx such as an unknown model)
     "output_truncated",  # a feature needed the full answer but it stopped at the limit
+    "invalid_output",  # structured output failed validation (after the allowed retry)
 ]
 
 # HTTP status used if an AIError reaches the API unhandled. Upstream failures are
@@ -43,6 +44,7 @@ _STATUS: dict[str, int] = {
     "malformed_response": 502,
     "provider_error": 502,
     "output_truncated": 502,
+    "invalid_output": 502,
 }
 RETRYABLE_KINDS = frozenset({"rate_limited", "timeout", "unavailable"})
 

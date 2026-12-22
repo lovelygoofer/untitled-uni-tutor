@@ -284,3 +284,115 @@ When the materials don't support an answer, `status` is `"insufficient_evidence"
 
 `sources` lists only sources the answer actually cites. Citations to sources that were not given are removed and counted in `removed_citations`.
 
+## Assignment evaluations
+
+AI-assisted evaluation of a submitted attempt ([details](AI.md#assignment-evaluation)). Results are never official grades: every response has `"official": false` and the label "AI-assisted evaluation. Not an official grade."
+
+### `POST /api/submissions/{submission_id}/evaluations`
+
+The body is optional; extra fields are rejected (422).
+
+```json
+{
+  "questions": [
+    { "key": "1", "parts": [
+        { "key": "a", "prompt": "Differentiate x^2.", "max_marks": 2 },
+        { "key": "b", "prompt": "Differentiate sin x.", "max_marks": 3 } ] },
+    { "key": "2", "prompt": "State the product rule…", "max_marks": 5 }
+  ],
+  "rubric_resource_id": "…",
+  "solution_resource_id": "…",
+  "use_course_materials": true,
+  "context_note": "Extra context from the student (≤ 4000 characters)",
+  "supersedes_evaluation_id": "…",
+  "reassessment_reason": "Why a new evaluation is wanted (≤ 2000 characters)"
+}
+```
+
+- **Question keys:** 1–20 characters with no dots. Part items are named `question.part`, for example `1.a`.
+- **Marks:** leave `max_marks` out for a verdict-only item.
+- **Without `questions`:** the structure of the superseded evaluation is reused, or the whole submission is graded as one item (`whole`).
+- **Reassessment:** `supersedes_evaluation_id` requests one. It must name an evaluation of the same assignment and may come from an earlier attempt. The earlier evaluation is never changed.
+
+It returns **201** with the full evaluation, the same shape as `GET /api/evaluations/{id}`:
+
+```json
+{
+  "id": "…", "submission_id": "…", "assignment_id": "…", "course_id": "…",
+  "state": "completed", "mode": "rubric_based", "official": false,
+  "label": "AI-assisted evaluation. Not an official grade.",
+  "basis": { "rubric": true, "solution": true, "independent": false },
+  "provisional": false, "provisional_reasons": [],
+  "notes": [ { "code": "total_unknown", "detail": "…" } ],
+  "confidence": { "source": "high", "model": "high", "overall": "high" },
+  "score": { "total_marks": 8, "max_marks": 10, "available": true },
+  "verdict_summary": { "correct": 1, "minor_error": 2 },
+  "summary": "AI-assisted evaluation. Not an official grade.\n…",
+  "strengths": [ { "item_key": "1.a", "text": "…" } ],
+  "improvements": [ { "item_key": "1.b", "text": "…" } ],
+  "questions": [
+    { "key": "1", "level": "question", "graded": false, "marks": 4, "max_marks": 5,
+      "parts": [
+        { "key": "1.b", "level": "part", "verdict": "minor_error", "marks": 2, "max_marks": 3,
+          "answer_found": true, "rationale": "…", "correct_aspects": ["…"],
+          "issues": [ { "description": "…", "kind": "omission", "severity": "minor",
+                        "marks_deducted": 1, "evidence": { "quote": null, "missing": true },
+                        "references": ["R1"] } ],
+          "criteria": [ { "criterion": "…", "source": "R1", "marks_awarded": 2,
+                          "max_marks": 2, "comment": "…" } ],
+          "solution_comparison": "…",
+          "references": [ { "id": "R1", "kind": "rubric", "resource_id": "…",
+                            "title": "Marking scheme", "location": null,
+                            "label": "Marking scheme", "excerpt": "…" } ],
+          "confidence": "high", "uncertainty": null, "ambiguous_question": false,
+          "suspected_instructions_in_submission": false, "alternative_method": false,
+          "operation_id": "…", "attempts": 1 } ] }
+  ],
+  "structure": [ … ], "structure_source": "user",
+  "inputs": { "submission": { "files": [ { "file_row_id": "…", "extraction_id": "…" } ] },
+              "instructions": [ … ], "rubric": { … }, "solution": { … },
+              "course_materials": [ { "resource_id": "…", "title": "…" } ] },
+  "packet_hash": "…", "supersedes_evaluation_id": null, "superseded_by": [],
+  "is_latest": true, "prompt_version": "assignment_evaluation.v1",
+  "provider": "anthropic", "model": "…", "operation_ids": ["…", "…"],
+  "usage": { "input_tokens": 9000, "output_tokens": 1500 }, "created_at": "…"
+}
+```
+
+**Codes in the results:**
+- **Provisional reasons:** `no_official_rubric`, `no_question_structure`, `extraction_partial`, `answer_not_found`, `ambiguous_question`, `submission_contains_instructions`, `model_low_confidence` and `validation_retry`. Each reason names its origin: `source` or `model`.
+- **Notes:** `no_official_solution`, `solution_unusable`, `instructions_unusable`, `code_not_executed` and `total_unknown`.
+
+**Errors.** None of these send anything to a provider, except the AI errors:
+
+| Status | `code` | When |
+|---|---|---|
+| 404 | `not_found` | Unknown submission or evaluation, or a rubric or solution resource outside the assignment's course (`details.role`) |
+| 409 | `submission_not_submitted` | The attempt is still a draft |
+| 409 | `extraction_pending` | A submission file is still being extracted |
+| 413 | `submission_too_long` | More than 60,000 characters of submission text |
+| 422 | `submission_unusable` | A file has no usable text; `details.files` lists each one with its reason |
+| 422 | `empty_submission` | No files |
+| 422 | `missing_instructions` | No instructions text, no usable problem file and no prompts in `questions` |
+| 422 | `reference_unusable` | The named rubric or solution has no usable text (`details.role`, `details.reason`) |
+| 422 | `invalid_structure` | The question structure is inconsistent; `details.errors` lists every problem |
+| 422 | `invalid_reassessment` | `supersedes_evaluation_id` belongs to another assignment |
+| 422 | `validation_error` | The request body is invalid |
+| 403 / 409 | `consent_required` / `not_configured` / `missing_credentials` | Nothing is sent and no evaluation is stored |
+| 429 / 502 / 503 / 504 | `rate_limited`, `provider_error`, `unavailable`, `timeout`, … | Provider errors |
+| 502 | `output_truncated` | The reply hit the output limit (raise `APP_AI_ASSIGNMENT_EVALUATION_MAX_OUTPUT_TOKENS`) |
+| 502 | `invalid_output` | The reply failed validation twice; `details.errors` lists the checks |
+
+For AI errors raised after something was sent, the attempt is stored as a `failed` evaluation and `details.evaluation_id` names it. `details.operation_id` names the `ai_operations` row.
+
+### `GET /api/submissions/{submission_id}/evaluations`
+
+`{"evaluations": [...]}` lists the submission's evaluation history, newest first, including failed attempts. Each entry is a summary: `id`, `state`, `mode`, `provisional`, `total_marks`, `max_marks`, `confidence`, `verdict_summary`, `error`, `is_latest`, `supersedes_evaluation_id`, `provider`, `model` and `created_at`. `is_latest` marks the newest **completed** evaluation.
+
+### `GET /api/evaluations/{evaluation_id}`
+
+The full evaluation, as above.
+
+### Deleting records with evaluations
+
+`DELETE /api/courses/{id}` and `DELETE /api/assignments/{id}` return 409 `has_evaluations` (with `details.evaluation_count`) when they would remove evaluations. Add `?delete_evaluations=true` to delete those evaluations explicitly. An `evaluations_deleted` audit event records the count.

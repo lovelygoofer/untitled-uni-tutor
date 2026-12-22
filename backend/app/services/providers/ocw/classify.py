@@ -177,11 +177,24 @@ def category_for(lrts: Iterable[str], title: str, filename: str) -> tuple[str, s
     return "other", "heuristic"
 
 
-def kind_for(resourcetype: str | None, mime: str | None, title: str) -> str:
+CAPTION_MIME = frozenset({"application/x-subrip", "text/vtt", "text/srt", "application/srt"})
+# Types that say nothing about the content; only then may a file name decide.
+GENERIC_MIME = frozenset({"", "text/plain", "application/octet-stream", "binary/octet-stream"})
+CAPTION_EXTENSIONS = (".vtt", ".srt")
+
+
+def kind_for(resourcetype: str | None, mime: str | None, title: str, filename: str = "") -> str:
+    """The resource kind from its metadata, with a conservative file-name fallback.
+
+    A specific MIME type or resource type always wins. A ``.vtt``/``.srt`` file name
+    only marks captions when the MIME type is missing or generic and the resource
+    type is not video or image, so inherited tags such as "Lecture Notes" on a
+    caption file do not turn it into notes, and a PDF is never called captions.
+    """
     rt = (resourcetype or "").lower()
-    mime = (mime or "").lower()
+    mime = (mime or "").lower().split(";", 1)[0].strip()
     t = title.lower()
-    if mime in {"application/x-subrip", "text/vtt"} or "caption" in t:
+    if mime in CAPTION_MIME or "caption" in t:
         return "captions"
     if "transcript" in t:
         return "transcript"
@@ -189,6 +202,8 @@ def kind_for(resourcetype: str | None, mime: str | None, title: str) -> str:
         return "video"
     if rt == "image" or mime.startswith("image/"):
         return "image"
+    if filename.lower().endswith(CAPTION_EXTENSIONS) and mime in GENERIC_MIME:
+        return "captions"
     if rt == "document" or mime in {"application/pdf"}:
         return "document"
     if mime.startswith("audio/"):

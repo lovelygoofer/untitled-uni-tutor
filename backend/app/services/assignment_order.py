@@ -22,38 +22,23 @@ first, unscheduled last); ties and unscheduled work keep their course together
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable, Sequence
 from datetime import UTC, date, datetime, time
 from typing import Any
 
 from app.models.course import Assignment, Course, Resource, SyllabusItem
+from app.services.deadlines import official_sort_point
 from app.services.ordering import VERIFIED_SEQUENCE_SOURCES, natural_title_key
-
-_ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_ISO_DATETIME = re.compile(r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}")
 
 
 def official_date(value: str | None) -> tuple[date, time] | None:
-    """The instant an official deadline names, or None when it is not a real date.
+    """The point an official deadline names, or None when it is not a real date.
 
-    A date-only value sorts at the start of its day; a date-time with an offset is
-    compared in UTC. Anything that does not parse is ignored rather than guessed.
+    The shared deadline policy (services/deadlines.py) decides: a date-only value
+    sorts at the start of its day; a date-time with an offset is compared in UTC;
+    free text and impossible dates are ignored rather than guessed.
     """
-    if not value:
-        return None
-    text = value.strip()
-    try:
-        if _ISO_DATE.match(text):
-            return date.fromisoformat(text), time.min
-        if _ISO_DATETIME.match(text):
-            parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
-            if parsed.tzinfo is not None:
-                parsed = parsed.astimezone(UTC).replace(tzinfo=None)
-            return parsed.date(), parsed.time()
-    except ValueError:
-        return None
-    return None
+    return official_sort_point(value)
 
 
 def _source_position(

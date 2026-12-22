@@ -508,7 +508,7 @@ def resource_from_json(
     if not lrts and lrt_hint:
         lrts = [lrt_hint]
     mime = data.get("file_type") or None
-    kind = kind_for(data.get("resourcetype"), mime, title)
+    kind = kind_for(data.get("resourcetype"), mime, title, _filename(file_url))
     category, category_source = category_for(lrts, title, _filename(file_url) or name)
     if kind in {"captions", "transcript"}:
         category, category_source = kind, "heuristic"

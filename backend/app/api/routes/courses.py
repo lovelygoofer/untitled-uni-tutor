@@ -1,6 +1,7 @@
 """Course workspace: courses, syllabus, resources and assignments."""
 
 import uuid
+from datetime import datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query
@@ -19,6 +20,7 @@ from app.schemas.courses import (
     SyllabusItemPatch,
     assignment_json,
     course_json,
+    iso,
     resource_json,
     run_json,
     syllabus_json,
@@ -28,6 +30,8 @@ from app.services.assignment_order import (
     sort_assignment_queue,
     sort_course_assignments,
 )
+from app.services.deadlines import DeadlineError, personal_deadline_from
+from app.services.extraction.outcome import latest_by_file
 from app.services.files import get_file_store
 from app.services.files.store import FileStore
 from app.services.files.types import FileOwnerRef
@@ -126,10 +130,12 @@ def get_course(course_id: str, db: Db) -> dict[str, Any]:
         .where(ImportRun.course_id == course_id)
         .order_by(ImportRun.started_at.desc())
     ).first()
+    now = utc_now()
     return course_json(
         course,
         syllabus=[syllabus_json(i) for i in items],
-        assignments=[assignment_json(a) for a in assignments],
+        assignments=[assignment_json(a, now=now) for a in assignments],
+        deadline_status_as_of=iso(now),
         progress=_progress(db, course_id),
         last_import=run_json(last) if last else None,
     )
@@ -152,7 +158,13 @@ def list_course_resources(
         query.order_by(Resource.category, Resource.created_at, Resource.provider_uid, Resource.id)
     ).all()
     syllabus = db.scalars(select(SyllabusItem).where(SyllabusItem.course_id == course_id)).all()
-    return {"resources": [resource_json(r) for r in sort_resources(resources, syllabus)]}
+    extractions = latest_by_file(db, {r.file_id for r in resources if r.file_id})
+    return {
+        "resources": [
+            resource_json(r, extractions.get(r.file_id or ""))
+            for r in sort_resources(resources, syllabus)
+        ]
+    }
 
 
 @router.post("/courses/{course_id}/refresh", status_code=202)
@@ -278,21 +290,34 @@ def list_assignments(
     )
     order = _assignment_order(db, syllabus, [a for a, _ in rows])
     rows = sort_assignment_queue(rows, order)
+    now = utc_now()
     return {
         "assignments": [
             assignment_json(
-                a, course={"id": c.id, "course_number": c.course_number, "title": c.title}
+                a, now=now, course={"id": c.id, "course_number": c.course_number, "title": c.title}
             )
             for a, c in rows
-        ]
+        ],
+        "deadline_status_as_of": iso(now),
     }
+
+
+def _requested_deadline(body: AssignmentCreate | AssignmentPatch) -> datetime | None:
+    try:
+        return personal_deadline_from(
+            absolute=body.personal_deadline,
+            local=body.personal_deadline_local,
+            zone_name=body.time_zone,
+            occurrence=body.occurrence,
+        )
+    except DeadlineError as exc:
+        raise AppError(exc.message, code=exc.code, status_code=422, details=exc.details) from exc
 
 
 @router.post("/courses/{course_id}/assignments", status_code=201)
 def create_assignment(course_id: str, body: AssignmentCreate, db: Db) -> dict[str, Any]:
     _course_or_404(db, course_id)
-    if body.personal_deadline is not None and body.personal_deadline.tzinfo is None:
-        raise AppError("Deadlines need a time zone.", code="validation_error", status_code=422)
+    deadline = _requested_deadline(body)
     if body.syllabus_item_id:
         item = db.get(SyllabusItem, body.syllabus_item_id)
         if item is None or item.course_id != course_id:
@@ -303,14 +328,14 @@ def create_assignment(course_id: str, body: AssignmentCreate, db: Db) -> dict[st
         title=body.title,
         kind=body.kind,
         instructions=body.instructions,
-        personal_deadline=body.personal_deadline,
+        personal_deadline=deadline,
         syllabus_item_id=body.syllabus_item_id,
         pairing_source="user",
         needs_review=False,
     )
     db.add(asg)
     db.commit()
-    return assignment_json(asg)
+    return assignment_json(asg, now=utc_now())
 
 
 @router.patch("/assignments/{assignment_id}")
@@ -318,23 +343,32 @@ def patch_assignment(assignment_id: str, body: AssignmentPatch, db: Db) -> dict[
     asg = db.get(Assignment, assignment_id)
     if asg is None:
         raise AppError("Assignment not found.", code="not_found", status_code=404)
+    # Validate everything before changing anything, so a bad deadline never leaves
+    # half of a patch applied.
+    deadline = _requested_deadline(body)
+    if body.clear_deadline and deadline is not None:
+        raise AppError(
+            "Send either a new deadline or clear_deadline, not both.",
+            code="validation_error",
+            status_code=422,
+        )
     if body.title is not None:
         asg.title = body.title
     if body.instructions is not None:
         asg.instructions = body.instructions
     if body.clear_deadline:
         asg.personal_deadline = None
-    elif body.personal_deadline is not None:
-        if body.personal_deadline.tzinfo is None:
-            raise AppError("Deadlines need a time zone.", code="validation_error", status_code=422)
-        asg.personal_deadline = body.personal_deadline
+    elif deadline is not None:
+        asg.personal_deadline = deadline
     if body.needs_review is not None:
         asg.needs_review = body.needs_review
-    if body.completion_status is not None:
+    if body.completion_status is not None and body.completion_status != asg.completion_status:
+        # Only a real change of status moves completed_at; re-sending the same status
+        # (e.g. from a second control) keeps when the work was actually completed.
         asg.completion_status = body.completion_status
         asg.completed_at = utc_now() if body.completion_status == "completed" else None
     db.commit()
-    return assignment_json(asg)
+    return assignment_json(asg, now=utc_now())
 
 
 @router.delete("/assignments/{assignment_id}", status_code=204)

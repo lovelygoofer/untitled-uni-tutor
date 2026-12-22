@@ -111,6 +111,17 @@ def inventory_states(resources: list[Resource]) -> dict[str, int]:
     return states
 
 
+def resource_state(r: Resource) -> str:
+    """The one state a resource is in, as the inventory counts it (#49).
+
+    ``saved`` (a local file exists), ``link_only`` (kept as a link on purpose),
+    ``unavailable`` (the source has no file), ``failed`` (a download went wrong and
+    can be retried), ``selected`` (waiting to download) or ``not_selected``.
+    ``removed_upstream`` is reported alongside, never instead.
+    """
+    return _state_of(r)
+
+
 def _state_of(r: Resource) -> str:
     status = r.download_status
     if r.file_id and status in {"downloaded", "downloading"}:
@@ -346,6 +357,10 @@ class ImportService:
                 r.provider_uid: r
                 for r in session.scalars(select(Resource).where(Resource.course_id == course.id))
             }
+            # Imported assignment titles are copied from their problem resource. A title
+            # that no longer matches that resource's previous title was edited by the
+            # user, and a refresh must keep it (#49).
+            previous_titles = {r.id: r.title for r in existing_res.values()}
             res_by_uid: dict[str, Resource] = {}
             counts: dict[str, int] = {"download": 0, "link": 0, "downloaded": 0}
             for pr in parsed.resources:
@@ -439,7 +454,9 @@ class ImportService:
                     asg = Assignment(course_id=course.id, provider_key=pa.provider_key)
                     session.add(asg)
                     asg.needs_review = True
-                asg.title = pa.title
+                    asg.title = pa.title
+                elif asg.title == previous_titles.get(asg.problem_resource_id or ""):
+                    asg.title = pa.title  # still the source's title: follow the source
                 asg.kind = pa.kind
                 asg.sequence_number = pa.sequence_number
                 if asg.pairing_source != "user":

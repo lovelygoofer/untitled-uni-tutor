@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Suspense } from "react";
 
 import { CourseLibrary } from "@/components/courses/CourseLibrary";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -18,7 +19,7 @@ export default function CoursesPage() {
           Import a course
         </Link>
       </div>
-      <CourseLibrary />
+      <Suspense fallback={<p role="status">Loading courses…</p>}><CourseLibrary /></Suspense>
     </>
   );
 }

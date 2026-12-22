@@ -365,6 +365,7 @@ export function CourseWorkspace({
 
   async function refresh() {
     setBusy(true);
+    setError(null);
     try {
       const run = await refreshCourse(courseId);
       router.push(`/courses/import?run=${run.id}`);
@@ -384,7 +385,7 @@ export function CourseWorkspace({
     setBusy(true);
     try {
       await deleteCourse(courseId);
-      router.push("/courses");
+      router.push(backHref);
     } catch (e) {
       setError(errorMessage(e));
       setBusy(false);
@@ -467,7 +468,6 @@ export function CourseWorkspace({
             key={section.id}
             type="button"
             aria-current={tab === section.id ? "page" : undefined}
-            aria-controls="course-section"
             onClick={() => { const next = new URLSearchParams(params.toString()); next.set("section", section.id); window.history.replaceState(null, "", `?${next.toString()}`); }}
             className={`-mb-px border-b-2 px-3 py-2 text-sm ${tab === section.id ? "border-stone-900 font-medium text-stone-900" : "border-transparent text-stone-500 hover:text-stone-800"}`}
           >

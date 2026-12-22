@@ -1,0 +1,24 @@
+name: Temporary issue 48 verification
+on:
+  push:
+    branches: [fix/issues-48-49-accessible-workflows]
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - working-directory: frontend
+        run: |
+          npm ci
+          files="app/globals.css app/courses/page.tsx app/progress/page.tsx app/resources/page.tsx components/courses/SubmissionPanel.tsx components/courses/AssignmentTable.tsx components/assignments/AssignmentBoard.tsx components/courses/ImportWizard.tsx components/courses/CourseDirectory.tsx components/courses/CourseWorkspace.tsx lib/workspace.mjs lib/workspace.d.mts tests/workspace.test.mjs"
+          npx prettier --write $files
+          for f in $files; do
+            echo "FORMATTED:$f"
+            base64 -w0 "$f"
+            echo
+          done
+          npm test
+          npm run check

@@ -91,9 +91,9 @@ class AIService:
         Raises ``AIError`` for every failure, including configuration problems.
         """
         kind = provider or self.settings.ai_provider
-        adapter = self._adapter(kind)
+        adapter = self._adapter(kind, model)
         request = GenerateRequest(
-            model=model or self._model(kind),
+            model=model or self.default_model(kind) or "",
             messages=(*history, Message("user", user)),
             system=system,
             max_output_tokens=max_output_tokens or self.settings.ai_max_output_tokens,
@@ -106,7 +106,7 @@ class AIService:
         s = self.settings
         return {
             "provider": s.ai_provider,
-            "model": self._configured_model(s.ai_provider),
+            "model": self.default_model(s.ai_provider),
             "allow_external": s.ai_allow_external,
             "ready": self._ready(),
             "providers": {
@@ -124,52 +124,64 @@ class AIService:
             },
         }
 
-    # -- resolution ------------------------------------------------------------
-
-    def _adapter(self, kind: str) -> ProviderAdapter:
-        if kind == "none":
-            raise AIError(
-                "not_configured",
-                "No AI provider is configured. Set APP_AI_PROVIDER (see docs/AI.md).",
-            )
-        if kind not in self._factories and kind not in self._adapters:
-            raise AIError("not_configured", f"Unknown AI provider {kind!r}.", provider=kind)
-        if kind in EXTERNAL_PROVIDERS and not self.settings.ai_allow_external:
-            raise AIError(
-                "consent_required",
-                f"External AI is turned off, so nothing is sent to {kind}. "
-                "Set APP_AI_ALLOW_EXTERNAL=true to allow it.",
-                provider=kind,
-            )
-        if kind not in self._adapters:
-            self._adapters[kind] = self._factories[kind](self.settings)
-        return self._adapters[kind]
-
-    def _configured_model(self, kind: str) -> str | None:
+    def default_model(self, kind: str) -> str | None:
+        """The model configured for a provider (``APP_AI_<PROVIDER>_MODEL``)."""
         return {
             "anthropic": self.settings.ai_anthropic_model,
             "openai": self.settings.ai_openai_model,
             "fake": self.settings.ai_fake_model,
         }.get(kind)
 
-    def _model(self, kind: str) -> str:
-        model = self._configured_model(kind)
-        if not model:
-            raise AIError(
+    def check(self, kind: str, model: str | None = None) -> AIError | None:
+        """Why a request to ``kind`` with ``model`` would be refused, or ``None``.
+
+        Nothing is sent and no SDK client is built. ``model=None`` means the
+        provider's default model. ``generate_text`` applies the same checks.
+        """
+        if kind == "none":
+            return AIError(
+                "not_configured",
+                "No AI provider is configured. Set APP_AI_PROVIDER (see docs/AI.md).",
+            )
+        if kind not in self._factories and kind not in self._adapters:
+            return AIError("not_configured", f"Unknown AI provider {kind!r}.", provider=kind)
+        if kind in EXTERNAL_PROVIDERS and not self.settings.ai_allow_external:
+            return AIError(
+                "consent_required",
+                f"External AI is turned off, so nothing is sent to {kind}. "
+                "Set APP_AI_ALLOW_EXTERNAL=true to allow it.",
+                provider=kind,
+            )
+        if (
+            kind in EXTERNAL_PROVIDERS
+            and kind not in self._adapters
+            and getattr(self.settings, f"ai_{kind}_api_key") is None
+        ):
+            return AIError(
+                "missing_credentials",
+                f"No {kind} API key is set (APP_AI_{kind.upper()}_API_KEY).",
+                provider=kind,
+            )
+        if not (model or self.default_model(kind)):
+            return AIError(
                 "not_configured",
                 f"No model is configured for {kind}. Set {_MODEL_SETTING[kind]}.",
                 provider=kind,
             )
-        return model
+        return None
+
+    # -- resolution ------------------------------------------------------------
+
+    def _adapter(self, kind: str, model: str | None) -> ProviderAdapter:
+        problem = self.check(kind, model)
+        if problem is not None:
+            raise problem
+        if kind not in self._adapters:
+            self._adapters[kind] = self._factories[kind](self.settings)
+        return self._adapters[kind]
 
     def _ready(self) -> bool:
-        kind = self.settings.ai_provider
-        if kind == "none" or not self._configured_model(kind):
-            return False
-        if kind in EXTERNAL_PROVIDERS:
-            key = getattr(self.settings, f"ai_{kind}_api_key")
-            return self.settings.ai_allow_external and key is not None
-        return True
+        return self.check(self.settings.ai_provider) is None
 
 
 @lru_cache

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 
+import { AssignmentEvaluations } from "@/components/evaluations/AssignmentEvaluations";
 import { Button } from "@/components/ui/Button";
 import { errorMessage } from "@/lib/api/client";
 import {
@@ -146,6 +147,9 @@ function AssignmentSubmissionPanel({
   onBusyChange,
 }: PanelProps) {
   const [submissions, setSubmissions] = useState<Submission[] | null>(null);
+  // Submitted attempts as last loaded: kept while the list reloads, so the evaluation
+  // panel (and any challenge being typed) is not torn down by a submission action.
+  const [submitted, setSubmitted] = useState<Submission[]>([]);
   const [writing, setWriting] = useState(() =>
     initializeWriting(() => window.sessionStorage, assignmentId),
   );
@@ -174,6 +178,7 @@ function AssignmentSubmissionPanel({
       .then((r) => {
         if (!cancelled) {
           setSubmissions(r.submissions);
+          setSubmitted(r.submissions.filter((s) => s.status !== "draft"));
           setLoadError(null);
           setPollAgain(
             r.submissions.some((s) => s.files.some((f) => f.extraction_status === "pending")),
@@ -410,6 +415,13 @@ function AssignmentSubmissionPanel({
             </div>
           ))}
         </div>
+      ) : null}
+      {submitted.length ? (
+        <AssignmentEvaluations
+          assignmentId={assignmentId}
+          submissions={submitted}
+          disabled={disabled}
+        />
       ) : null}
     </div>
   );

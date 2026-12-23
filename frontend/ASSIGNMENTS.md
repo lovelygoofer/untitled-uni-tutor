@@ -11,3 +11,36 @@ daylight-saving ambiguity. Official deadlines are read-only source strings.
 Completion and skipping use the patch endpoint; only source=user exposes
 deletion. Successful writes reload server records; no optimistic persistence.
 Tests cover pure presentation and request path helpers.
+
+## AI-assisted evaluation and review
+
+"Submissions and evaluation" on an assignment opens the submission panel. Below the
+submitted attempts, `AssignmentEvaluations` (components/evaluations/) connects the
+evaluation (PR #74) and review (PR #75) APIs. The browser calls only the backend.
+
+| Feature                                                                                                                     | API                                                             |
+| --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| History per attempt, failed attempts included                                                                               | `GET /api/submissions/{id}/evaluations`                         |
+| Evaluate an attempt, or request a reassessment (`supersedes_evaluation_id`, `reassessment_reason`); optional `context_note` | `POST /api/submissions/{id}/evaluations`                        |
+| Full evaluation (also used to compare two)                                                                                  | `GET /api/evaluations/{id}`                                     |
+| Review history, `review_state`, `allowed_actions`                                                                           | `GET /api/submissions/{id}/evaluations/{evaluation_id}/reviews` |
+| Accept, challenge (comment and per-item arguments), dismiss                                                                 | `POST` to the same path                                         |
+| The assignment's result (latest-accepted rule)                                                                              | `GET /api/assignments/{id}/accepted-evaluation`                 |
+| Readiness and consent                                                                                                       | `GET /api/ai/status` (`assignment_evaluation`)                  |
+
+- **Labels.** Rubric-based and provisional evaluations are labelled differently, and a
+  rubric-based one that is provisional says so. Every evaluation shows "AI-assisted
+  evaluation. Not an official grade."
+- **Totals.** A total appears only when `score.available` is true and the numbers are
+  valid (0 ≤ total ≤ max).
+- **Review actions.** Offered actions come only from the backend's `allowed_actions`. A
+  refused transition shows the backend's `current_state` and allowed actions. Dismiss
+  asks for confirmation.
+- **No overwriting.** Reviews and reassessments never change an evaluation. A
+  reassessment is a new history entry linked with "reassessment of …".
+- **Challenge drafts.** A challenge being typed is kept in this tab's `sessionStorage`
+  until it is sent, so a failed request or a reload does not lose it.
+- **One request at a time.** Each evaluate and review action goes through
+  `createMutationGate`, so a double click sends one request.
+- **Tests.** Logic is in `lib/evaluations.mjs` (`tests/evaluations.test.mjs`). The browser
+  regression `browser/evaluations.mjs` uses a deterministic, stateful fixture backend.

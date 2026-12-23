@@ -11,7 +11,11 @@ export interface SummaryEligibility {
   message: string | null;
 }
 export function summaryEligibility(resource: Resource): SummaryEligibility;
-export function aiTaskNotice(status: AiStatus | null, task: string): string | null;
+export function aiTaskNotice(
+  status: AiStatus | null,
+  task: string,
+  online?: boolean,
+): string | null;
 export function studyError(error: unknown): {
   code: string | null;
   title: string;

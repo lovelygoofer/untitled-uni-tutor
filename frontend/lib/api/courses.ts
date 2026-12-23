@@ -166,6 +166,8 @@ export interface Resource {
   license_url: string | null;
   attribution_text: string | null;
   file_id: string | null;
+  /** The saved bytes were found in local storage (null where not checked). */
+  local_file?: boolean | null;
   syllabus_item_id: string | null;
   assignment_id: string | null;
   removed_upstream: boolean;

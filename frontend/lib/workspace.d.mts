@@ -13,9 +13,13 @@ export function courseHref(id: string): string | null;
 export function safeSourceUrl(value: string | null | undefined): string | null;
 export function filterCourses(courses: readonly CourseSummary[], query: string): CourseSummary[];
 
-export function resourceAccess(resource: import("./api/courses").Resource): {
-  kind: "local" | "external" | "unavailable" | "none";
+export function resourceAccess(
+  resource: import("./api/courses").Resource,
+  online?: boolean,
+): {
+  kind: "local" | "missing" | "not_downloaded" | "external" | "unavailable" | "none";
   href: string | null;
+  availableOffline: boolean;
   label: string;
 };
 

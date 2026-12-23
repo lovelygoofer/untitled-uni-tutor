@@ -33,6 +33,7 @@ import {
   pendingExtraction,
 } from "@/lib/evaluations.mjs";
 import { aiTaskNotice } from "@/lib/study.mjs";
+import { useOnline } from "@/components/layout/Connectivity";
 
 type Histories = Record<string, EvaluationSummary[]>;
 
@@ -283,7 +284,8 @@ export function AssignmentEvaluations({
   const [context, setContext] = useState("");
   const gate = useMemo(() => createMutationGate(), []);
   const ids = submissions.map((s) => s.id).join(",");
-  const aiNotice = aiTaskNotice(aiStatus, "assignment_evaluation");
+  const online = useOnline();
+  const aiNotice = aiTaskNotice(aiStatus, "assignment_evaluation", online);
 
   useEffect(() => {
     const controller = new AbortController();

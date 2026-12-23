@@ -31,6 +31,8 @@ import { createMutationGate } from "@/lib/assignments.mjs";
 import { updateCoursework, replaceRecord } from "@/lib/coursework.mjs";
 import { deadlineTarget } from "@/lib/dashboard.mjs";
 import { aiTaskNotice } from "@/lib/study.mjs";
+import { OFFLINE_IMPORT } from "@/lib/connectivity.mjs";
+import { useOnline } from "@/components/layout/Connectivity";
 import { safeSourceUrl, sections, resourceCategory, workspaceSection } from "@/lib/workspace.mjs";
 
 type Tab = (typeof sections)[number]["id"];
@@ -337,6 +339,7 @@ export function CourseWorkspace({
   const [loadVersion, setLoadVersion] = useState(0);
   const [busy, setBusy] = useState(false);
   const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
+  const online = useOnline();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -345,8 +348,8 @@ export function CourseWorkspace({
     return () => controller.abort();
   }, []);
   const study = useMemo(
-    () => ({ courseId, summaryNotice: aiTaskNotice(aiStatus, "course_summary") }),
-    [courseId, aiStatus],
+    () => ({ courseId, summaryNotice: aiTaskNotice(aiStatus, "course_summary", online) }),
+    [courseId, aiStatus, online],
   );
 
   function updateAssignments(update: (previous: Assignment[]) => Assignment[]) {
@@ -404,6 +407,7 @@ export function CourseWorkspace({
   );
 
   async function refresh() {
+    if (!online) return;
     setBusy(true);
     setError(null);
     try {
@@ -492,9 +496,9 @@ export function CourseWorkspace({
           ) : null}
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <SourceLink href={course.original_url} className="text-xs text-stone-600 underline">
-              Course on OCW
+              Course on OCW{online ? "" : " (needs internet)"}
             </SourceLink>
-            <Button onClick={refresh} disabled={busy}>
+            <Button onClick={refresh} disabled={busy || !online}>
               Refresh from source
             </Button>
             <Button onClick={remove} disabled={busy}>
@@ -509,6 +513,11 @@ export function CourseWorkspace({
               </Link>
             ) : null}
           </div>
+          {online ? null : (
+            <p role="note" className="mt-2 text-xs text-amber-900">
+              {OFFLINE_IMPORT}
+            </p>
+          )}
           {error ? <p className="mt-2 text-sm text-red-700">{error}</p> : null}
         </header>
 
@@ -643,7 +652,7 @@ export function CourseWorkspace({
             <CourseQuestions
               courseId={course.id}
               resources={resources}
-              aiNotice={aiTaskNotice(aiStatus, "course_qa")}
+              aiNotice={aiTaskNotice(aiStatus, "course_qa", online)}
             />
           </div>
 

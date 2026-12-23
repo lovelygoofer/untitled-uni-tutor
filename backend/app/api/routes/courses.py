@@ -32,11 +32,17 @@ from app.services.assignment_order import (
 )
 from app.services.deadlines import DeadlineError, personal_deadline_from
 from app.services.extraction.outcome import latest_by_file
-from app.services.files import get_file_store
+from app.services.files import (
+    BlobMissingError,
+    FileStoreError,
+    StorageIntegrityError,
+    StoredFileNotFoundError,
+    get_file_store,
+)
 from app.services.files.store import FileStore
 from app.services.files.types import FileOwnerRef
 from app.services.grading.retention import remove_evaluations
-from app.services.imports.service import ImportError_, ImportService
+from app.services.imports.service import ImportError_, ImportService, resource_state
 from app.services.imports.worker import get_import_service
 from app.services.ordering import sort_resources
 
@@ -146,6 +152,7 @@ def get_course(course_id: str, db: Db) -> dict[str, Any]:
 def list_course_resources(
     course_id: str,
     db: Db,
+    store: Store,
     category: Annotated[str | None, Query(max_length=60)] = None,
     syllabus_item_id: Annotated[str | None, Query(max_length=36)] = None,
 ) -> dict[str, Any]:
@@ -162,10 +169,27 @@ def list_course_resources(
     extractions = latest_by_file(db, {r.file_id for r in resources if r.file_id})
     return {
         "resources": [
-            resource_json(r, extractions.get(r.file_id or ""))
+            resource_json(
+                r, extractions.get(r.file_id or ""), local_file=_local_file_present(store, r)
+            )
             for r in sort_resources(resources, syllabus)
         ]
     }
+
+
+def _local_file_present(store: FileStore, res: Resource) -> bool:
+    """Whether a saved resource's bytes are really in local storage (#53).
+
+    Only then can it be opened without a connection; a record whose blob is missing
+    or damaged must not be presented as available offline.
+    """
+    if resource_state(res) != "saved" or not res.file_id:
+        return False
+    try:
+        store.local_path(res.file_id)
+    except FileStoreError:
+        return False
+    return True
 
 
 @router.post("/courses/{course_id}/refresh", status_code=202)
@@ -241,8 +265,17 @@ def get_resource_file(resource_id: str, db: Db, store: Store) -> StreamingRespon
     res = db.get(Resource, resource_id)
     if res is None or not res.file_id:
         raise AppError("This resource has no downloaded file.", code="not_found", status_code=404)
-    info = store.get(res.file_id)
-    handle = store.open(res.file_id)
+    try:
+        info = store.get(res.file_id)
+        handle = store.open(res.file_id)
+    except (StoredFileNotFoundError, BlobMissingError, StorageIntegrityError) as exc:
+        # The record says the file was saved but its bytes are not usable (#53).
+        raise AppError(
+            "The saved copy of this file is missing or damaged in local storage. "
+            "Download it again from the source when you are online.",
+            code="local_file_missing",
+            status_code=404,
+        ) from exc
     mime = info.detected_mime or "application/octet-stream"
     filename = (res.source_file_url or res.title).rstrip("/").rsplit("/", 1)[-1]
     safe_name = "".join(c for c in filename if c.isalnum() or c in "._- ")[:150] or "resource"

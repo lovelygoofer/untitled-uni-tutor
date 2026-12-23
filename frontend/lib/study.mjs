@@ -1,3 +1,5 @@
+import { OFFLINE_AI } from "./connectivity.mjs";
+
 /**
  * Presentation logic for AI study features: resource summaries and grounded course
  * Q&A (backend PR #73). Pure functions only; the API calls live in lib/api/study.ts.
@@ -81,9 +83,14 @@ const AI_PROBLEMS = {
   missing_credentials: "The AI provider for this feature has no API key configured in the backend.",
 };
 
-/** A notice for a task in `GET /api/ai/status`, or null when the task is ready or unknown. */
-export function aiTaskNotice(status, task) {
+/**
+ * A notice for a task in `GET /api/ai/status`, or null when the task is ready or
+ * unknown. While offline a hosted (external) provider cannot be reached, so the task
+ * is unavailable whatever its configuration; a local provider is not affected (#53).
+ */
+export function aiTaskNotice(status, task, online = true) {
   const entry = status?.tasks?.[task];
+  if (!online && entry?.external !== false) return OFFLINE_AI;
   if (!entry || entry.ready) return null;
   return AI_PROBLEMS[entry.problem] ?? "This AI feature is not ready in the backend settings.";
 }
@@ -95,7 +102,8 @@ const ERROR_HINTS = {
   auth_failed: "The AI provider rejected the configured credentials.",
   rate_limited: "The AI provider is rate limiting requests. Wait a moment and try again.",
   timeout: "The request took too long. Try again.",
-  unavailable: "The AI provider is unavailable right now. Try again later.",
+  unavailable:
+    "The AI provider could not be reached. Check your internet connection, then try again.",
   refusal: "The AI provider declined this request.",
   output_truncated: "The reply was cut off at the output limit, so nothing was stored.",
   invalid_output: "The AI provider returned an unusable reply. Nothing was stored.",

@@ -19,3 +19,7 @@ Setup and run instructions are in the [repository README](../README.md).
 - `npm run typecheck` – TypeScript
 - `npm run build` – production build
 - `npm run check` – all of the above
+
+## Offline use
+
+What works without internet, how resources are labelled, and the manual offline test: [OFFLINE.md](OFFLINE.md).

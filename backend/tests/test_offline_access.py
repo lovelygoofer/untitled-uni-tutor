@@ -37,20 +37,61 @@ ctx = chrono.ctx
 sub_ctx = subs.ctx
 
 
-@pytest.fixture
-def no_network(monkeypatch) -> Iterator[list[str]]:
-    """Make every outbound connection fail, as with the network unplugged."""
-    attempts: list[str] = []
+LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 
-    def refuse(*args: Any, **kwargs: Any):
-        attempts.append(repr(args[:2]))
+
+def _host(address: Any) -> str | None:
+    return address[0] if isinstance(address, tuple) and address else None
+
+
+def block_network(monkeypatch) -> list[str]:
+    """Make every connection off this computer fail, as with the network unplugged.
+
+    Loopback stays up, as it does on a real machine without internet: the app is
+    local, and on Windows asyncio's event loop wakes itself through a loopback
+    socket pair. Any other address, and every DNS lookup of a remote name, fails
+    and is recorded.
+    """
+    attempts: list[str] = []
+    real_connect = socket.socket.connect
+    real_connect_ex = socket.socket.connect_ex
+    real_create = socket.create_connection
+    real_getaddrinfo = socket.getaddrinfo
+
+    def refuse(what: Any) -> None:
+        attempts.append(repr(what))
         raise OSError("network is unreachable (test)")
 
-    monkeypatch.setattr(socket.socket, "connect", refuse)
-    monkeypatch.setattr(socket.socket, "connect_ex", refuse)
-    monkeypatch.setattr(socket, "create_connection", refuse)
-    monkeypatch.setattr(socket, "getaddrinfo", refuse)
-    yield attempts
+    def connect(self, address):
+        if _host(address) in LOOPBACK or not isinstance(address, tuple):
+            return real_connect(self, address)
+        refuse(address)
+
+    def connect_ex(self, address):
+        if _host(address) in LOOPBACK or not isinstance(address, tuple):
+            return real_connect_ex(self, address)
+        refuse(address)
+
+    def create_connection(address, *args: Any, **kwargs: Any):
+        if _host(address) in LOOPBACK:
+            return real_create(address, *args, **kwargs)
+        refuse(address)
+
+    def getaddrinfo(host, *args: Any, **kwargs: Any):
+        if host in LOOPBACK or host is None:
+            return real_getaddrinfo(host, *args, **kwargs)
+        refuse(host)
+
+    monkeypatch.setattr(socket.socket, "connect", connect)
+    monkeypatch.setattr(socket.socket, "connect_ex", connect_ex)
+    monkeypatch.setattr(socket, "create_connection", create_connection)
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    return attempts
+
+
+@pytest.fixture
+def no_network(monkeypatch) -> Iterator[list[str]]:
+    yield block_network(monkeypatch)
 
 
 def restarted_client(ctx) -> TestClient:
@@ -193,6 +234,7 @@ grading_ctx = grading.ctx
 
 
 def test_evaluation_and_review_history_are_readable_without_network(grading_ctx, monkeypatch):
+    # Blocks the network only after the evaluation has been made.
     ctx = grading_ctx
     sid = ctx.submission()
     ctx.fake.queue(grading.reply(grading.item("1", marks=5)))
@@ -202,15 +244,7 @@ def test_evaluation_and_review_history_are_readable_without_network(grading_ctx,
     reviews_url = f"/api/submissions/{sid}/evaluations/{eid}/reviews"
     assert ctx.client.post(reviews_url, json={"action": "accepted"}).status_code == 201
 
-    attempts: list[str] = []
-
-    def refuse(*args: Any, **kwargs: Any):
-        attempts.append("connect")
-        raise OSError("network is unreachable (test)")
-
-    monkeypatch.setattr(socket.socket, "connect", refuse)
-    monkeypatch.setattr(socket, "create_connection", refuse)
-    monkeypatch.setattr(socket, "getaddrinfo", refuse)
+    attempts = block_network(monkeypatch)
 
     history = ctx.client.get(f"/api/submissions/{sid}/evaluations").json()["evaluations"]
     assert [(h["id"], h["review_state"]) for h in history] == [(eid, "accepted")]

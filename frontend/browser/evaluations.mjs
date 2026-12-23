@@ -721,7 +721,9 @@ try {
   await panel2.getByRole("button", { name: "Evaluate attempt 1 again" }).click();
   const evalFailure = panel2.getByRole("alert").filter({ hasText: /^Evaluation failed:/ });
   await evalFailure
-    .getByText("Evaluation failed: The AI provider is unavailable right now.")
+    .getByText(
+      "Evaluation failed: The AI provider could not be reached. Check your internet connection.",
+    )
     .waitFor();
   await evalFailure.getByText("The provider is down.").waitFor();
   await panel2

@@ -347,7 +347,9 @@ try {
   await ask.click();
   const failure = p.getByRole("alert").filter({ hasText: "No answer" });
   await failure
-    .getByText("No answer: The AI provider is unavailable right now. Try again later.")
+    .getByText(
+      "No answer: The AI provider could not be reached. Check your internet connection, then try again.",
+    )
     .waitFor();
   await failure.getByText("The provider is down.").waitFor();
   assert.equal(await field.inputValue(), "This will fail", "a failed question stays editable");

@@ -43,32 +43,67 @@ export function filterCourses(courses, query) {
   );
 }
 
-export function resourceAccess(resource) {
-  if (resource.download_status === "downloaded" && resource.file_id) {
-    return { kind: "local", href: null, label: "Saved locally" };
-  }
+/**
+ * How a resource can be opened, and whether that works offline (#53).
+ *
+ * Only a file whose bytes the backend found in local storage (`local_file`) is
+ * "available offline". Everything else needs an internet connection: an external
+ * source, a file that was never downloaded, or a saved record whose bytes are gone.
+ * `online` only changes the wording; the link stays visible either way.
+ */
+export function resourceAccess(resource, online = true) {
   const href = safeSourceUrl(resource.original_url);
   const reason = resource.download_error || resource.proposal_reason;
   const status = resource.download_status;
+  const why = reason ? ": " + reason : "";
+  const offline = online ? "" : " · unavailable while offline";
+  if (status === "downloaded" && resource.file_id) {
+    if (resource.local_file === false) {
+      return {
+        kind: "missing",
+        href,
+        availableOffline: false,
+        label: "Saved copy missing from this computer · needs internet to download again" + offline,
+      };
+    }
+    return {
+      kind: "local",
+      href: null,
+      availableOffline: resource.local_file === true,
+      label: resource.local_file === true ? "Saved locally · available offline" : "Saved locally",
+    };
+  }
   if (status === "unavailable" || status === "failed" || status === "downloaded") {
     return {
       kind: "unavailable",
       href,
+      availableOffline: false,
       label:
         (status === "unavailable" ? "Unavailable at source" : "Local file unavailable") +
-        (reason ? ": " + reason : ""),
+        why +
+        offline,
     };
   }
   if (!href)
     return {
       kind: "none",
       href: null,
-      label: "No usable source URL" + (reason ? ": " + reason : ""),
+      availableOffline: false,
+      label: "No usable source URL" + why,
     };
+  if (["discovered", "skipped", "selected", "downloading"].includes(status)) {
+    return {
+      kind: "not_downloaded",
+      href,
+      availableOffline: false,
+      label: "Not downloaded · needs internet" + why + offline,
+    };
+  }
   return {
     kind: "external",
     href,
-    label: "External source · not saved locally" + (reason ? ": " + reason : ""),
+    availableOffline: false,
+    label: "External source · needs internet" + why + offline,
   };
 }
 

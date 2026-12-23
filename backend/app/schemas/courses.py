@@ -127,12 +127,18 @@ def course_json(course: Course, **extra: Any) -> dict[str, Any]:
 
 
 def resource_json(
-    res: Resource, extraction: Extraction | None = None, **extra: Any
+    res: Resource,
+    extraction: Extraction | None = None,
+    *,
+    local_file: bool | None = None,
+    **extra: Any,
 ) -> dict[str, Any]:
     """A resource. ``state`` says whether it is saved, a link, unavailable or failed.
 
     Extraction fields describe the saved file's newest extraction; they are null
-    when nothing is saved or nothing was extracted from it.
+    when nothing is saved or nothing was extracted from it. ``local_file`` says
+    whether the saved bytes were found in local storage (so the file can be opened
+    offline); it is null where it was not checked.
     """
     state = resource_state(res)
     extraction_status = extraction.status if extraction and state == "saved" else None
@@ -162,6 +168,7 @@ def resource_json(
         "license_url": res.license_url,
         "attribution_text": res.attribution_text,
         "file_id": res.file_id,
+        "local_file": local_file,
         "syllabus_item_id": res.syllabus_item_id,
         "assignment_id": res.assignment_id,
         "removed_upstream": res.removed_upstream,

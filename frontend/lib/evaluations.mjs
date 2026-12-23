@@ -180,7 +180,7 @@ const ERROR_TITLES = {
   auth_failed: "The AI provider rejected the configured credentials.",
   rate_limited: "The AI provider is rate limiting requests. Wait and try again.",
   timeout: "The AI provider took too long. Try again.",
-  unavailable: "The AI provider is unavailable right now.",
+  unavailable: "The AI provider could not be reached. Check your internet connection.",
   provider_error: "The AI provider returned an error.",
   refusal: "The AI provider declined to evaluate this attempt.",
   output_truncated: "The AI reply was cut off at the output limit.",

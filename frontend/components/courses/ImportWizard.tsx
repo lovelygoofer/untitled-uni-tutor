@@ -6,6 +6,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ResourceAccess } from "@/components/courses/ResourceAccess";
 import { Button } from "@/components/ui/Button";
+import { useOnline } from "@/components/layout/Connectivity";
+import { OFFLINE_IMPORT } from "@/lib/connectivity.mjs";
 import { Panel } from "@/components/ui/Panel";
 import { StatusIndicator, type StatusTone } from "@/components/ui/StatusIndicator";
 import { errorMessage } from "@/lib/api/client";
@@ -137,6 +139,7 @@ function SearchStep({
   resultQuery: string;
   onResults: (query: string, results: EditionCandidate[]) => void;
 }) {
+  const online = useOnline();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const tracker = useRef(createRequestTracker());
@@ -189,10 +192,15 @@ function SearchStep({
           placeholder="18.01, single variable calculus, or https://ocw.mit.edu/courses/…"
           className="min-w-0 flex-1 basis-48 rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-stone-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-900"
         />
-        <PrimaryButton type="submit" disabled={busy || !query.trim()}>
+        <PrimaryButton type="submit" disabled={busy || !online || !query.trim()}>
           {busy ? "Searching…" : "Search"}
         </PrimaryButton>
       </form>
+      {online ? null : (
+        <p role="note" className="mt-3 text-sm text-amber-900">
+          {OFFLINE_IMPORT}
+        </p>
+      )}
       {busy ? (
         <p role="status" className="mt-3 text-sm text-stone-500">
           Searching OpenCourseWare politely. Initial results may take up to a minute.
@@ -233,6 +241,7 @@ function ConfirmStep({
   onBack: () => void;
   onStarted: (run: ImportRun) => void;
 }) {
+  const online = useOnline();
   const [busy, setBusy] = useState(false);
   const actionLock = useRef(createActionLock());
   const [fullScan, setFullScan] = useState(false);
@@ -310,7 +319,7 @@ function ConfirmStep({
       </p>
       <ErrorNote message={error} />
       <div className="mt-5 flex gap-2">
-        <PrimaryButton onClick={confirm} disabled={busy}>
+        <PrimaryButton onClick={confirm} disabled={busy || !online}>
           {busy ? "Starting…" : "Confirm and read course"}
         </PrimaryButton>
         <Button onClick={onBack} disabled={busy}>
@@ -332,6 +341,7 @@ function ProgressPanel({
   busy: boolean;
   onAction: (action: (id: string) => Promise<ImportRun>, id: string) => Promise<void>;
 }) {
+  const online = useOnline();
   const [error, setError] = useState<string | null>(null);
   const { phase = "queued", done = 0, total = 0 } = run.progress;
   const percent = total > 0 ? Math.round((done / total) * 100) : null;
@@ -397,7 +407,7 @@ function ProgressPanel({
           </Button>
         ) : null}
         {["failed", "interrupted", "cancelled", "completed_with_errors"].includes(run.status) ? (
-          <Button disabled={busy} onClick={() => void act(retryImport)}>
+          <Button disabled={busy || !online} onClick={() => void act(retryImport)}>
             {run.status === "completed_with_errors" ? "Retry failed downloads" : "Retry / resume"}
           </Button>
         ) : null}
@@ -425,6 +435,7 @@ function InventoryStep({
   actionBusy: boolean;
   onSelection: (id: string, ids: string[]) => Promise<void>;
 }) {
+  const online = useOnline();
   const [resources, setResources] = useState<Resource[] | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
@@ -612,7 +623,10 @@ function InventoryStep({
             })}
           </div>
           <div className="sticky bottom-0 mt-5 flex flex-wrap items-center gap-3 border-t border-stone-200 bg-white pt-4">
-            <PrimaryButton onClick={submit} disabled={busy || actionBusy || resources === null}>
+            <PrimaryButton
+              onClick={submit}
+              disabled={busy || actionBusy || !online || resources === null}
+            >
               {busy || actionBusy
                 ? "Starting downloads…"
                 : selected.size

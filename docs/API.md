@@ -149,6 +149,10 @@ Every resource (`GET /api/courses/{id}/resources`, `GET /api/imports/{id}/invent
 
 `removed_upstream` is reported alongside the state, never instead of it.
 
+`GET /api/courses/{id}/resources` also reports `local_file` (#53): `true` only when the resource is `saved` **and** its bytes are present and intact in local storage, `false` otherwise. A `saved` record whose blob is missing or damaged therefore reads `state: "saved"`, `local_file: false`; the frontend shows it as missing, never as available offline. The import inventory does not check storage and reports `local_file: null`.
+
+`GET /api/resources/{id}/file` serves the saved bytes from local storage and needs no network. If the record exists but its bytes are missing or damaged, it answers `404` with code `local_file_missing` and a message that does not reveal storage paths.
+
 For saved files, `extraction_status` is the newest extraction's status; it is `null` when nothing was extracted. Extraction is reported in the same way on submission files (`GET /api/assignments/{id}/submissions`, and the upload, typed-answer and retry responses) and on `GET /api/submission-files/{id}/text`:
 
 - `extraction_outcome`: `pending`, `processed`, `partial`, `no_text` (needs OCR, empty or unsupported), `failed` (failed, rejected or interrupted) or `not_requested`. An unknown status counts as `failed`, never as a success.

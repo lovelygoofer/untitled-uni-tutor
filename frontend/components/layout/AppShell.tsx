@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 
+import { ConnectivityIndicator } from "@/components/layout/Connectivity";
 import { SidebarNav, SidebarNavFallback } from "@/components/layout/SidebarNav";
 import { APP_NAME } from "@/lib/config";
 
@@ -29,9 +30,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <Suspense fallback={<SidebarNavFallback />}>
             <SidebarNav />
           </Suspense>
-          <p className="mt-auto hidden px-1 text-xs leading-relaxed text-stone-400 md:block">
-            Runs locally. Your courses and records stay on this computer.
-          </p>
+          <div className="space-y-2 md:mt-auto">
+            <ConnectivityIndicator />
+            <p className="hidden px-1 text-xs leading-relaxed text-stone-400 md:block">
+              Runs locally. Your courses and records stay on this computer.
+            </p>
+          </div>
         </div>
       </aside>
       <main className="min-w-0 flex-1">

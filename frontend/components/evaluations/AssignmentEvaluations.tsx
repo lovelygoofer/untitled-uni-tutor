@@ -29,6 +29,8 @@ import {
   reviewLabel,
   validTotal,
   type EvaluationFailure,
+  failureStillApplies,
+  pendingExtraction,
 } from "@/lib/evaluations.mjs";
 import { aiTaskNotice } from "@/lib/study.mjs";
 
@@ -75,7 +77,7 @@ function HistoryRow({
       <span className="font-medium text-stone-900">Evaluation {shortId(entry.id)}</span>
       <span>{new Date(entry.created_at).toLocaleString()}</span>
       {entry.state === "failed" ? (
-        <span className="rounded bg-red-100 px-1.5 py-0.5 text-red-800">Failed</span>
+        <ModeBadge evaluation={entry} />
       ) : (
         <>
           <ModeBadge evaluation={entry} />
@@ -402,64 +404,74 @@ export function AssignmentEvaluations({
         </div>
       ) : null}
 
-      {groups.map(({ submission, evaluations }) => (
-        <section
-          key={submission.id}
-          aria-label={`Attempt ${submission.attempt_number} evaluations`}
-          className="rounded-lg border border-stone-200 bg-white p-3"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs font-semibold text-stone-800">
-              Attempt {submission.attempt_number}
-              <span className="ml-1 font-normal text-stone-500">
-                (submission {shortId(submission.id)})
-              </span>
-            </p>
-            <Button
-              disabled={blocked}
-              aria-busy={pending === submission.id}
-              onClick={() => void evaluate(submission.id)}
-            >
-              {pending === submission.id
-                ? "Evaluating…"
-                : evaluations?.length
-                  ? `Evaluate attempt ${submission.attempt_number} again`
-                  : `Evaluate attempt ${submission.attempt_number}`}
-            </Button>
-          </div>
-          {pending === submission.id ? (
-            <p role="status" className="mt-1 text-xs text-stone-600">
-              Evaluating attempt {submission.attempt_number}… Each question is graded separately;
-              this can take several minutes.
-            </p>
-          ) : null}
-          {failure?.submissionId === submission.id ? (
-            <div className="mt-2">
-              <FailureNote failure={failure.error} label="Evaluation failed" />
-            </div>
-          ) : null}
-          {evaluations === null ? (
-            historyError ? null : (
-              <p role="status" className="mt-1 text-xs text-stone-500">
-                Loading evaluations…
+      {groups.map(({ submission, evaluations }) => {
+        const extracting = pendingExtraction(submission);
+        return (
+          <section
+            key={submission.id}
+            aria-label={`Attempt ${submission.attempt_number} evaluations`}
+            className="rounded-lg border border-stone-200 bg-white p-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-stone-800">
+                Attempt {submission.attempt_number}
+                <span className="ml-1 font-normal text-stone-500">
+                  (submission {shortId(submission.id)})
+                </span>
               </p>
-            )
-          ) : evaluations.length ? (
-            <ul className="mt-1 divide-y divide-stone-100">
-              {evaluations.map((entry) => (
-                <HistoryRow
-                  key={entry.id}
-                  entry={entry}
-                  open={openId === entry.id}
-                  onOpen={() => setOpenId(openId === entry.id ? null : entry.id)}
-                />
-              ))}
-            </ul>
-          ) : (
-            <p className="mt-1 text-xs text-stone-500">Not evaluated yet.</p>
-          )}
-        </section>
-      ))}
+              <Button
+                disabled={blocked || extracting.length > 0}
+                aria-busy={pending === submission.id}
+                onClick={() => void evaluate(submission.id)}
+              >
+                {pending === submission.id
+                  ? "Evaluating…"
+                  : evaluations?.length
+                    ? `Evaluate attempt ${submission.attempt_number} again`
+                    : `Evaluate attempt ${submission.attempt_number}`}
+              </Button>
+            </div>
+            {pending === submission.id ? (
+              <p role="status" className="mt-1 text-xs text-stone-600">
+                Evaluating attempt {submission.attempt_number}… Each question is graded separately;
+                this can take several minutes.
+              </p>
+            ) : null}
+            {extracting.length ? (
+              <p role="status" className="mt-1 text-xs text-stone-600">
+                Waiting for text extraction ({extracting.join(", ")}). Evaluation can start when it
+                has finished.
+              </p>
+            ) : null}
+            {failure?.submissionId === submission.id &&
+            failureStillApplies(failure.error, submission) ? (
+              <div className="mt-2">
+                <FailureNote failure={failure.error} label="Evaluation failed" />
+              </div>
+            ) : null}
+            {evaluations === null ? (
+              historyError ? null : (
+                <p role="status" className="mt-1 text-xs text-stone-500">
+                  Loading evaluations…
+                </p>
+              )
+            ) : evaluations.length ? (
+              <ul className="mt-1 divide-y divide-stone-100">
+                {evaluations.map((entry) => (
+                  <HistoryRow
+                    key={entry.id}
+                    entry={entry}
+                    open={openId === entry.id}
+                    onOpen={() => setOpenId(openId === entry.id ? null : entry.id)}
+                  />
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-1 text-xs text-stone-500">Not evaluated yet.</p>
+            )}
+          </section>
+        );
+      })}
 
       {openId ? (
         <section

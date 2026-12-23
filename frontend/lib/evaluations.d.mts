@@ -92,4 +92,11 @@ export function saveChallengeDraft(
   evaluationId: string,
   draft: ChallengeDraft,
 ): boolean;
+export function pendingExtraction(
+  submission: { files?: { extraction_status: string; original_filename: string }[] } | null,
+): string[];
+export function failureStillApplies(
+  error: { code: string | null } | null,
+  submission: { files?: { extraction_status: string; original_filename: string }[] } | null,
+): boolean;
 export type { EvaluationItem };

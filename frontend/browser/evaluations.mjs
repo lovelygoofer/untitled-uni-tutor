@@ -233,6 +233,7 @@ const provisionalOne = evaluation("eA111111", "s1aaaaaaaa", "2026-12-02T10:00:00
 const failedOne = evaluation("eF111111", "s1aaaaaaaa", "2026-12-01T10:00:00+00:00", {
   state: "failed",
   error: { code: "timeout", message: "The provider did not answer in time." },
+  model: null, // a provider that failed may not report a model
   questions: [],
   score: { total_marks: null, max_marks: null, available: false },
   total_marks: null,
@@ -262,6 +263,7 @@ async function fixture() {
     reviewFail: false,
     staleTransition: false,
     slowLists: true,
+    extracting: true,
     evaluations: [provisionalOne, failedOne],
     reviews: {},
     sequence: 0,
@@ -340,8 +342,14 @@ async function fixture() {
     else if (path === "/api/ai/status") reply = { json: aiStatus(state.aiProblem) };
     else if (path === "/api/courses/c") reply = { json: course };
     else if (path === "/api/courses/c/resources") reply = { json: { resources: [] } };
-    else if (path === "/api/assignments/a/submissions") reply = { json: { submissions } };
-    else if ((m = /^\/api\/submissions\/([^/]+)\/evaluations$/.exec(path))) {
+    else if (path === "/api/assignments/a/submissions") {
+      // Attempt 2's text is still being extracted until the test says otherwise.
+      const pending = (sub) =>
+        state.extracting && sub.attempt_number === 2
+          ? { ...sub, files: sub.files.map((f) => ({ ...f, extraction_status: "pending" })) }
+          : sub;
+      reply = { json: { submissions: submissions.map(pending) } };
+    } else if ((m = /^\/api\/submissions\/([^/]+)\/evaluations$/.exec(path))) {
       const sid = m[1];
       if (method === "GET") {
         if (state.slowLists) await sleep(600);
@@ -523,8 +531,21 @@ try {
     .waitFor();
   state.slowLists = false;
 
-  // ---- evaluation creation: one request despite a double click, in progress, then success
+  // ---- an attempt whose text is still being extracted cannot be evaluated yet
   const evaluate2 = panel.getByRole("button", { name: "Evaluate attempt 2", exact: true });
+  const attempt2Group = panel.getByRole("region", { name: "Attempt 2 evaluations" });
+  const waiting = attempt2Group
+    .getByRole("status")
+    .filter({ hasText: "Waiting for text extraction (answers-f2.pdf)" });
+  await waiting.waitFor();
+  assert.equal(await evaluate2.isDisabled(), true, "evaluation waits for text extraction");
+  await evaluate2.evaluate((el) => el.click());
+  state.extracting = false; // the submission panel polls and picks this up
+  await waiting.waitFor({ state: "detached", timeout: 10000 });
+  assert.equal(await evaluate2.isDisabled(), false);
+  assert.equal(posts(state, "/evaluations").length, 0, "nothing was sent while extracting");
+
+  // ---- evaluation creation: one request despite a double click, in progress, then success
   await panel.getByLabel(/Note for the evaluator/).fill("Question 2 is a proof.");
   await doubleClick(evaluate2);
   await panel.getByRole("status").filter({ hasText: "Evaluating attempt 2…" }).waitFor();
@@ -573,6 +594,13 @@ try {
   await attempt1.getByRole("button", { name: "Open evaluation eF111111" }).click();
   const failed = panel.getByRole("region", { name: "Evaluation eF111111" });
   await failed.getByText(/This evaluation failed and has no result/).waitFor();
+  await failed.getByText("Failed", { exact: true }).waitFor();
+  assert.equal(
+    await failed.getByText(/Provisional|Rubric-based/).count(),
+    0,
+    "a failed evaluation is not labelled with a grading mode",
+  );
+  await failed.getByText(/fixture-provider · model unknown/).waitFor();
   await failed.getByText(/cannot be reviewed/).waitFor();
   await layout(p, "failed evaluation");
 
@@ -707,6 +735,7 @@ try {
   const blocked = await fixture();
   blocked.state.aiProblem = "consent_required";
   blocked.state.slowLists = false;
+  blocked.state.extracting = false;
   const bp = await openPanel(blocked.page);
   await bp.getByText(/Evaluation is unavailable: .*external AI provider/).waitFor();
   assert.equal(await bp.getByRole("button", { name: "Evaluate attempt 2" }).isDisabled(), true);

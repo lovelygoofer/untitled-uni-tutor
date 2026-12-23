@@ -15,7 +15,19 @@ import {
 
 export const shortId = (id: string) => id.slice(0, 8);
 
-export function ModeBadge({ evaluation }: { evaluation: { mode: string; provisional: boolean } }) {
+/** The evaluation's mode, or "Failed" for an attempt that produced no result. */
+export function ModeBadge({
+  evaluation,
+}: {
+  evaluation: { mode: string; provisional: boolean; state?: string };
+}) {
+  if (evaluation.state === "failed") {
+    return (
+      <span className="rounded bg-red-100 px-1.5 py-0.5 text-[0.7rem] font-medium text-red-800">
+        Failed
+      </span>
+    );
+  }
   const label = modeLabel(evaluation);
   return (
     <span
@@ -215,7 +227,8 @@ export function EvaluationDetail({
             </dd>
             <dt className="text-stone-500">Confidence</dt>
             <dd className="text-stone-700">
-              {c.overall ?? "unknown"} overall (sources {c.source ?? "?"}, AI {c.model ?? "?"})
+              {c.overall ?? "unknown"} overall (sources {c.source ?? "unknown"}, AI{" "}
+              {c.model ?? "unknown"})
             </dd>
           </dl>
           {evaluation.provisional_reasons.length ? (
@@ -289,8 +302,8 @@ export function EvaluationDetail({
         </>
       )}
       <p className="text-xs break-words text-stone-400">
-        {evaluation.provider ?? "?"} · {evaluation.model ?? "?"} · {evaluation.prompt_version ?? ""}{" "}
-        · {evaluation.operation_ids.length} AI call
+        {evaluation.provider ?? "provider unknown"} · {evaluation.model ?? "model unknown"} ·{" "}
+        {evaluation.prompt_version ?? ""} · {evaluation.operation_ids.length} AI call
         {evaluation.operation_ids.length === 1 ? "" : "s"}
         {evaluation.reassessment_reason
           ? ` · reassessment reason: ${evaluation.reassessment_reason}`

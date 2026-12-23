@@ -7,10 +7,12 @@ import {
   compareItems,
   evaluationBody,
   evaluationError,
+  failureStillApplies,
   historyByAttempt,
   itemMarks,
   modeLabel,
   paths,
+  pendingExtraction,
   readChallengeDraft,
   reasonText,
   REASON_LABELS,
@@ -277,4 +279,23 @@ test("challenge drafts survive in tab storage and never throw", () => {
   assert.equal(saveChallengeDraft(broken, "e1", { comment: "x", items: {} }), false);
   data.set("uni-tutor:challenge-draft:e3", "{bad json");
   assert.deepEqual(readChallengeDraft(storage, "e3"), { comment: "", items: {} });
+});
+
+test("an attempt waits for text extraction before it can be evaluated", () => {
+  const file = (name, status) => ({ original_filename: name, extraction_status: status });
+  const reading = { files: [file("a.pdf", "succeeded"), file("typed-answer.md", "pending")] };
+  const done = { files: [file("a.pdf", "succeeded"), file("typed-answer.md", "succeeded")] };
+  const failed = { files: [file("scan.png", "failed")] };
+  assert.deepEqual(pendingExtraction(reading), ["typed-answer.md"]);
+  assert.deepEqual(pendingExtraction(done), []);
+  assert.deepEqual(pendingExtraction(failed), [], "a failed extraction is not waited for");
+  assert.deepEqual(pendingExtraction(null), []);
+  assert.deepEqual(pendingExtraction({}), []);
+
+  const stale = evaluationError(apiError("extraction_pending", "Still reading."));
+  assert.equal(failureStillApplies(stale, reading), true);
+  assert.equal(failureStillApplies(stale, done), false, "out of date once extraction finished");
+  const other = evaluationError(apiError("submission_unusable", "No text."));
+  assert.equal(failureStillApplies(other, done), true, "other failures are kept");
+  assert.equal(failureStillApplies(null, done), true);
 });

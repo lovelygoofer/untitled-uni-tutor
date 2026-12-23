@@ -307,3 +307,22 @@ export function saveChallengeDraft(storage, evaluationId, draft) {
     return false;
   }
 }
+
+/**
+ * Files of a submitted attempt whose text is still being extracted. The backend
+ * refuses to evaluate the attempt (409 extraction_pending) until there are none.
+ */
+export function pendingExtraction(submission) {
+  return (submission?.files ?? [])
+    .filter((file) => file.extraction_status === "pending")
+    .map((file) => file.original_filename);
+}
+
+/**
+ * Whether an evaluation failure still applies to the attempt: an
+ * "extraction_pending" refusal is out of date once extraction has finished.
+ */
+export function failureStillApplies(error, submission) {
+  if (error?.code !== "extraction_pending") return true;
+  return pendingExtraction(submission).length > 0;
+}

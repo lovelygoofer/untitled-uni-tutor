@@ -35,3 +35,4 @@ jobs:
           done
           node browser/accessibility.mjs
           node browser/study.mjs
+          node browser/evaluations.mjs

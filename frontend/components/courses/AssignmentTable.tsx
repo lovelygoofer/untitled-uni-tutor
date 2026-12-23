@@ -168,7 +168,7 @@ function Row({
               onClick={() => setShowSubmit(!showSubmit)}
               aria-expanded={showSubmit}
             >
-              {showSubmit ? "Hide submission" : "Submit work"}
+              {showSubmit ? "Hide submissions" : "Submissions and evaluation"}
             </button>
           </p>
           {showSubmit ? (

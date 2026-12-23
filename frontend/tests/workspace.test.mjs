@@ -3,10 +3,10 @@ import { test } from "node:test";
 
 import { courseHref, filterCourses, safeSourceUrl, sections } from "../lib/workspace.mjs";
 
-test("workspace exposes all six MVP sections", () => {
+test("workspace exposes the six MVP sections and course Q&A", () => {
   assert.deepEqual(
     sections.map((section) => section.id),
-    ["overview", "syllabus", "lectures", "readings", "assignments", "resources"],
+    ["overview", "syllabus", "lectures", "readings", "assignments", "questions", "resources"],
   );
 });
 

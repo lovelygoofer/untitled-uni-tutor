@@ -7,6 +7,9 @@ import { useEffect, useMemo, useState } from "react";
 import { AssignmentTable } from "@/components/courses/AssignmentTable";
 import { RunStatusPill } from "@/components/courses/ImportWizard";
 import { ResourceAccess } from "@/components/courses/ResourceAccess";
+import { CourseQuestions } from "@/components/study/CourseQuestions";
+import { ResourceSummaries } from "@/components/study/ResourceSummaries";
+import { StudyContext, useStudyContext } from "@/components/study/StudyContext";
 import { Button } from "@/components/ui/Button";
 import { Panel } from "@/components/ui/Panel";
 import { errorMessage } from "@/lib/api/client";
@@ -23,9 +26,11 @@ import {
   type Resource,
   type SyllabusItem,
 } from "@/lib/api/courses";
+import { getAiStatus, type AiStatus } from "@/lib/api/study";
 import { createMutationGate } from "@/lib/assignments.mjs";
 import { updateCoursework, replaceRecord } from "@/lib/coursework.mjs";
 import { deadlineTarget } from "@/lib/dashboard.mjs";
+import { aiTaskNotice } from "@/lib/study.mjs";
 import { safeSourceUrl, sections, resourceCategory, workspaceSection } from "@/lib/workspace.mjs";
 
 type Tab = (typeof sections)[number]["id"];
@@ -89,26 +94,50 @@ function SourceLink({
 }
 
 function ResourceRow({ r }: { r: Resource }) {
+  const study = useStudyContext();
+  const [open, setOpen] = useState(false);
+  const panelId = `summaries-${r.id}`;
   return (
-    <li className="flex flex-wrap items-baseline justify-between gap-2 py-1.5 text-sm">
-      <span className="min-w-0">
-        <ResourceAccess resource={r} label={r.title} />
-        <span className="ml-2 text-xs text-stone-500">
-          {categoryLabel(resourceCategory(r))}
-          {safeSourceUrl(r.external_urls.youtube) ? (
-            <>
-              {" · "}
-              <SourceLink href={r.external_urls.youtube} className="underline">
-                video
-              </SourceLink>
-            </>
+    <li className="py-1.5 text-sm">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <span className="min-w-0">
+          <ResourceAccess resource={r} label={r.title} />
+          <span className="ml-2 text-xs text-stone-500">
+            {categoryLabel(resourceCategory(r))}
+            {safeSourceUrl(r.external_urls.youtube) ? (
+              <>
+                {" · "}
+                <SourceLink href={r.external_urls.youtube} className="underline">
+                  video
+                </SourceLink>
+              </>
+            ) : null}
+          </span>
+        </span>
+        <span className="flex flex-wrap items-center gap-2 text-xs text-stone-400">
+          {r.license_name ??
+            (r.rights_class === "restricted" ? "All rights reserved" : "Licence unknown")}
+          {study ? (
+            <Button
+              aria-expanded={open}
+              aria-controls={panelId}
+              aria-label={`AI summary of ${r.title}`}
+              onClick={() => setOpen(!open)}
+            >
+              AI summary
+            </Button>
           ) : null}
         </span>
-      </span>
-      <span className="text-xs text-stone-400">
-        {r.license_name ??
-          (r.rights_class === "restricted" ? "All rights reserved" : "Licence unknown")}
-      </span>
+      </div>
+      {study && open ? (
+        <div id={panelId}>
+          <ResourceSummaries
+            courseId={study.courseId}
+            resource={r}
+            aiNotice={study.summaryNotice}
+          />
+        </div>
+      ) : null}
     </li>
   );
 }
@@ -307,6 +336,18 @@ export function CourseWorkspace({
   const backHref = `/courses?q=${encodeURIComponent(params.get("q") ?? "")}`;
   const [loadVersion, setLoadVersion] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    // Readiness only; if it cannot be read, the backend still refuses what it must.
+    getAiStatus(controller.signal).then(setAiStatus, () => setAiStatus(null));
+    return () => controller.abort();
+  }, []);
+  const study = useMemo(
+    () => ({ courseId, summaryNotice: aiTaskNotice(aiStatus, "course_summary") }),
+    [courseId, aiStatus],
+  );
 
   function updateAssignments(update: (previous: Assignment[]) => Assignment[]) {
     setCourse(updateCoursework(courseId, "assignments", update));
@@ -430,182 +471,195 @@ export function CourseWorkspace({
     .slice(0, 5);
 
   return (
-    <div className="space-y-6">
-      <header>
-        <Link href="/courses" className="text-xs text-stone-500 underline">
-          ← My Courses
-        </Link>
-        <p className="mt-3 text-xs font-medium tracking-wide text-stone-500 uppercase">
-          {course.course_number} · {[course.term, course.year].filter(Boolean).join(" ")}
-          {course.level ? ` · ${course.level}` : ""}
-        </p>
-        <h1 className="mt-1 font-serif text-3xl tracking-tight text-stone-900 md:text-4xl">
-          {course.title}
-        </h1>
-        <p className="mt-2 text-sm text-stone-600">{course.instructors.join(", ")}</p>
-        {course.description ? (
-          <p className="mt-3 max-w-3xl text-sm leading-relaxed text-stone-600">
-            {course.description}
+    <StudyContext.Provider value={study}>
+      <div className="space-y-6">
+        <header>
+          <Link href="/courses" className="text-xs text-stone-500 underline">
+            ← My Courses
+          </Link>
+          <p className="mt-3 text-xs font-medium tracking-wide text-stone-500 uppercase">
+            {course.course_number} · {[course.term, course.year].filter(Boolean).join(" ")}
+            {course.level ? ` · ${course.level}` : ""}
           </p>
-        ) : null}
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <SourceLink href={course.original_url} className="text-xs text-stone-600 underline">
-            Course on OCW
-          </SourceLink>
-          <Button onClick={refresh} disabled={busy}>
-            Refresh from source
-          </Button>
-          <Button onClick={remove} disabled={busy}>
-            Remove course
-          </Button>
-          {course.last_import ? (
-            <Link
-              href={`/courses/import?run=${course.last_import.id}`}
-              className="flex items-center gap-2 text-xs text-stone-600"
-            >
-              Last import <RunStatusPill status={course.last_import.status} />
-            </Link>
+          <h1 className="mt-1 font-serif text-3xl tracking-tight text-stone-900 md:text-4xl">
+            {course.title}
+          </h1>
+          <p className="mt-2 text-sm text-stone-600">{course.instructors.join(", ")}</p>
+          {course.description ? (
+            <p className="mt-3 max-w-3xl text-sm leading-relaxed text-stone-600">
+              {course.description}
+            </p>
           ) : null}
-        </div>
-        {error ? <p className="mt-2 text-sm text-red-700">{error}</p> : null}
-      </header>
-
-      <nav aria-label="Course sections" className="flex flex-wrap gap-1 border-b border-stone-200">
-        {sections.map((section) => (
-          <button
-            key={section.id}
-            type="button"
-            aria-current={tab === section.id ? "page" : undefined}
-            onClick={() => {
-              const next = new URLSearchParams(params.toString());
-              next.set("section", section.id);
-              window.history.replaceState(null, "", `?${next.toString()}`);
-            }}
-            className={`-mb-px border-b-2 px-3 py-2 text-sm ${tab === section.id ? "border-stone-900 font-medium text-stone-900" : "border-transparent text-stone-500 hover:text-stone-800"}`}
-          >
-            {section.label}
-            {counts[section.id] ? (
-              <span className="ml-1 text-xs text-stone-400">{counts[section.id]}</span>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <SourceLink href={course.original_url} className="text-xs text-stone-600 underline">
+              Course on OCW
+            </SourceLink>
+            <Button onClick={refresh} disabled={busy}>
+              Refresh from source
+            </Button>
+            <Button onClick={remove} disabled={busy}>
+              Remove course
+            </Button>
+            {course.last_import ? (
+              <Link
+                href={`/courses/import?run=${course.last_import.id}`}
+                className="flex items-center gap-2 text-xs text-stone-600"
+              >
+                Last import <RunStatusPill status={course.last_import.status} />
+              </Link>
             ) : null}
-          </button>
-        ))}
-      </nav>
+          </div>
+          {error ? <p className="mt-2 text-sm text-red-700">{error}</p> : null}
+        </header>
 
-      <div id="course-section" className="space-y-4">
-        {tab === "overview" ? (
-          <div className="grid gap-4 lg:grid-cols-2">
-            <Panel title="Study progress" icon="progress">
-              <dl className="grid grid-cols-2 gap-3 text-sm">
-                <dt className="text-stone-500">Syllabus sections done</dt>
-                <dd>
-                  {p.syllabus_completed} of {p.syllabus_total}
-                </dd>
-                <dt className="text-stone-500">Assignments done</dt>
-                <dd>
-                  {p.assignments_completed} of {p.assignments_total}
-                </dd>
-                <dt className="text-stone-500">Files saved</dt>
-                <dd>{p.resources_downloaded}</dd>
-              </dl>
-            </Panel>
-            <Panel title="Upcoming deadlines" icon="calendar">
-              {upcoming.length ? (
-                <ul className="divide-y divide-stone-100 text-sm">
-                  {upcoming.map((a) => (
-                    <li key={a.id} className="flex justify-between gap-3 py-1.5">
-                      <span>{a.title}</span>
-                      <span className="text-xs text-stone-500">
-                        {new Date(a.personal_deadline as string).toLocaleString()}
-                      </span>
-                    </li>
+        <nav
+          aria-label="Course sections"
+          className="flex flex-wrap gap-1 border-b border-stone-200"
+        >
+          {sections.map((section) => (
+            <button
+              key={section.id}
+              type="button"
+              aria-current={tab === section.id ? "page" : undefined}
+              onClick={() => {
+                const next = new URLSearchParams(params.toString());
+                next.set("section", section.id);
+                window.history.replaceState(null, "", `?${next.toString()}`);
+              }}
+              className={`-mb-px border-b-2 px-3 py-2 text-sm ${tab === section.id ? "border-stone-900 font-medium text-stone-900" : "border-transparent text-stone-500 hover:text-stone-800"}`}
+            >
+              {section.label}
+              {counts[section.id] ? (
+                <span className="ml-1 text-xs text-stone-400">{counts[section.id]}</span>
+              ) : null}
+            </button>
+          ))}
+        </nav>
+
+        <div id="course-section" className="space-y-4">
+          {tab === "overview" ? (
+            <div className="grid gap-4 lg:grid-cols-2">
+              <Panel title="Study progress" icon="progress">
+                <dl className="grid grid-cols-2 gap-3 text-sm">
+                  <dt className="text-stone-500">Syllabus sections done</dt>
+                  <dd>
+                    {p.syllabus_completed} of {p.syllabus_total}
+                  </dd>
+                  <dt className="text-stone-500">Assignments done</dt>
+                  <dd>
+                    {p.assignments_completed} of {p.assignments_total}
+                  </dd>
+                  <dt className="text-stone-500">Files saved</dt>
+                  <dd>{p.resources_downloaded}</dd>
+                </dl>
+              </Panel>
+              <Panel title="Upcoming deadlines" icon="calendar">
+                {upcoming.length ? (
+                  <ul className="divide-y divide-stone-100 text-sm">
+                    {upcoming.map((a) => (
+                      <li key={a.id} className="flex justify-between gap-3 py-1.5">
+                        <span>{a.title}</span>
+                        <span className="text-xs text-stone-500">
+                          {new Date(a.personal_deadline as string).toLocaleString()}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-sm text-stone-500">
+                    No personal deadlines yet. Set them in Assignments; OCW publishes none.
+                  </p>
+                )}
+              </Panel>
+            </div>
+          ) : null}
+
+          {tab === "lectures" ? (
+            <ResourceGroups groups={groups.lectures} empty="No lecture materials in this course." />
+          ) : null}
+
+          {tab === "readings" ? (
+            <ResourceGroups groups={groups.readings} empty="No readings in this course." />
+          ) : null}
+
+          {tab === "syllabus" ? (
+            <Panel title="Syllabus">
+              {course.syllabus.length ? (
+                <ol className="divide-y divide-stone-100">
+                  {course.syllabus.map((item) => (
+                    <SyllabusRow
+                      key={item.id}
+                      item={item}
+                      depth={depthOf(item.id)}
+                      resources={byItem.get(item.id) ?? []}
+                      onChange={(updated) => {
+                        setCourse(updateCoursework(courseId, "syllabus", replaceRecord(updated)));
+                      }}
+                    />
                   ))}
-                </ul>
+                </ol>
               ) : (
                 <p className="text-sm text-stone-500">
-                  No personal deadlines yet. Set them in Assignments; OCW publishes none.
+                  This course has no syllabus pages; see Resources.
                 </p>
               )}
             </Panel>
-          </div>
-        ) : null}
+          ) : null}
 
-        {tab === "lectures" ? (
-          <ResourceGroups groups={groups.lectures} empty="No lecture materials in this course." />
-        ) : null}
-
-        {tab === "readings" ? (
-          <ResourceGroups groups={groups.readings} empty="No readings in this course." />
-        ) : null}
-
-        {tab === "syllabus" ? (
-          <Panel title="Syllabus">
-            {course.syllabus.length ? (
-              <ol className="divide-y divide-stone-100">
-                {course.syllabus.map((item) => (
-                  <SyllabusRow
-                    key={item.id}
-                    item={item}
-                    depth={depthOf(item.id)}
-                    resources={byItem.get(item.id) ?? []}
-                    onChange={(updated) => {
-                      setCourse(updateCoursework(courseId, "syllabus", replaceRecord(updated)));
-                    }}
-                  />
-                ))}
-              </ol>
-            ) : (
-              <p className="text-sm text-stone-500">
-                This course has no syllabus pages; see Resources.
+          {tab === "assignments" ? (
+            <Panel title="Assignments">
+              <p className="mb-2 text-xs text-stone-500">
+                OCW courses do not publish due dates, so none are invented. Set your own deadlines;
+                solutions stay hidden until you reveal them.
               </p>
-            )}
-          </Panel>
-        ) : null}
-
-        {tab === "assignments" ? (
-          <Panel title="Assignments">
-            <p className="mb-2 text-xs text-stone-500">
-              OCW courses do not publish due dates, so none are invented. Set your own deadlines;
-              solutions stay hidden until you reveal them.
-            </p>
-            {deadlineTarget(course.assignments, assignmentId) === "missing" ? (
-              <p role="alert">
-                This assignment is no longer available. Other assignments are shown below.
-              </p>
-            ) : null}
-            {course.assignments.length ? (
-              <AssignmentTable
-                assignments={
-                  assignmentId
-                    ? [...course.assignments].sort(
-                        (a, b) => Number(b.id === assignmentId) - Number(a.id === assignmentId),
-                      )
-                    : course.assignments
-                }
-                resources={resources}
-                onChange={updateAssignments}
+              {deadlineTarget(course.assignments, assignmentId) === "missing" ? (
+                <p role="alert">
+                  This assignment is no longer available. Other assignments are shown below.
+                </p>
+              ) : null}
+              {course.assignments.length ? (
+                <AssignmentTable
+                  assignments={
+                    assignmentId
+                      ? [...course.assignments].sort(
+                          (a, b) => Number(b.id === assignmentId) - Number(a.id === assignmentId),
+                        )
+                      : course.assignments
+                  }
+                  resources={resources}
+                  onChange={updateAssignments}
+                />
+              ) : (
+                <p className="text-sm text-stone-500">No assignments yet.</p>
+              )}
+              <NewAssignmentForm
+                courseId={course.id}
+                onCreated={(created) => updateAssignments((previous) => [...previous, created])}
               />
-            ) : (
-              <p className="text-sm text-stone-500">No assignments yet.</p>
-            )}
-            <NewAssignmentForm
-              courseId={course.id}
-              onCreated={(created) => updateAssignments((previous) => [...previous, created])}
-            />
-          </Panel>
-        ) : null}
+            </Panel>
+          ) : null}
 
-        {tab === "resources" ? (
-          <>
-            <ResourceGroups groups={groups.resources} empty="No resources." />
-            {course.attribution_text ? (
-              <p className="text-xs leading-relaxed text-stone-500">
-                Attribution: {course.attribution_text}
-              </p>
-            ) : null}
-          </>
-        ) : null}
+          <div hidden={tab !== "questions"}>
+            <CourseQuestions
+              courseId={course.id}
+              resources={resources}
+              aiNotice={aiTaskNotice(aiStatus, "course_qa")}
+            />
+          </div>
+
+          {tab === "resources" ? (
+            <>
+              <ResourceGroups groups={groups.resources} empty="No resources." />
+              {course.attribution_text ? (
+                <p className="text-xs leading-relaxed text-stone-500">
+                  Attribution: {course.attribution_text}
+                </p>
+              ) : null}
+            </>
+          ) : null}
+        </div>
       </div>
-    </div>
+    </StudyContext.Provider>
   );
 }
 

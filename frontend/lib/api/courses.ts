@@ -153,6 +153,13 @@ export interface Resource {
   size_bytes: number | null;
   download_status: string;
   download_error: string | null;
+  /** saved, link_only, unavailable, failed, selected or not_selected (resource list only). */
+  state?: string;
+  /** The saved file's newest extraction (resource list only; null when nothing is saved). */
+  extraction_status?: string | null;
+  extraction_outcome?:
+    "pending" | "processed" | "partial" | "no_text" | "failed" | "not_requested" | null;
+  extraction_error?: { code: string | null; message: string | null } | null;
   rights_class: string;
   rights_source: string | null;
   license_name: string | null;

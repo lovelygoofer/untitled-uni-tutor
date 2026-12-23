@@ -6,6 +6,11 @@ export const sections = [
   { id: "readings", label: "Readings", description: "Required and recommended reading materials." },
   { id: "assignments", label: "Assignments", description: "Coursework and personal deadlines." },
   {
+    id: "questions",
+    label: "Ask",
+    description: "Questions answered from this course's materials, with citations.",
+  },
+  {
     id: "resources",
     label: "Resources",
     description: "Source links, download status and licensing.",

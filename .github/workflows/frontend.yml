@@ -34,3 +34,4 @@ jobs:
             sleep 1
           done
           node browser/accessibility.mjs
+          node browser/study.mjs

@@ -3,13 +3,14 @@
 The workspace is connected to the importer API from issue #31 (see docs/API.md and
 `/api/docs` for exact schemas).
 
-| Screen           | Component                                                       | API                                                                                               |
-| ---------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Dashboard        | `CourseLibrary` (`CourseDirectory`), `StudyOverview`            | `GET /api/courses`, `GET /api/assignments`                                                        |
-| My Courses       | `CourseLibrary`                                                 | `GET /api/courses`, `GET /api/imports`                                                            |
-| Import           | `ImportWizard`                                                  | `/api/imports/search`, `POST /api/imports`, inventory, selection, retry, cancel                   |
-| Course workspace | `CourseWorkspace` (the six `sections` from `lib/workspace.mjs`) | `GET /api/courses/{id}`, `/resources`, `PATCH /api/syllabus-items/{id}`, assignments, submissions |
-| Assignments      | `AssignmentBoard`                                               | `GET/POST/PATCH/DELETE` assignment routes                                                         |
+| Screen           | Component                                                                            | API                                                                                                                      |
+| ---------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| Dashboard        | `CourseLibrary` (`CourseDirectory`), `StudyOverview`                                 | `GET /api/courses`, `GET /api/assignments`                                                                               |
+| My Courses       | `CourseLibrary`                                                                      | `GET /api/courses`, `GET /api/imports`                                                                                   |
+| Import           | `ImportWizard`                                                                       | `/api/imports/search`, `POST /api/imports`, inventory, selection, retry, cancel                                          |
+| Course workspace | `CourseWorkspace` (the six `sections` from `lib/workspace.mjs`)                      | `GET /api/courses/{id}`, `/resources`, `PATCH /api/syllabus-items/{id}`, assignments, submissions                        |
+| AI study tools   | `ResourceSummaries` ("AI summary" on each resource), `CourseQuestions` (Ask section) | `GET/POST /api/courses/{id}/resources/{resource_id}/summaries`, `POST /api/courses/{id}/questions`, `GET /api/ai/status` |
+| Assignments      | `AssignmentBoard`                                                                    | `GET/POST/PATCH/DELETE` assignment routes                                                                                |
 
 Lectures and Readings are views of the course's resources by category. Progress comes
 from the course `progress` object; an unknown value is not shown as zero. Official
@@ -19,7 +20,30 @@ and source links go through `safeSourceUrl`.
 Reads use `apiGet` with cancellation; every mutation goes through `apiWrite` (U5),
 including submission uploads, which send base64 file content as JSON.
 
+## AI study tools
+
+Summaries and course Q&A call only the backend (PR #73); the browser never contacts an AI
+provider and holds no keys. `GET /api/ai/status` is read once per workspace: when a task is
+not ready (`not_configured`, `consent_required`, `missing_credentials`) its button is
+disabled with the reason, and the backend still refuses anything it must.
+
+- **Summaries.** Each resource row has an "AI summary" toggle. It lists stored summaries,
+  newest first, with the current one shown and earlier ones kept under "Earlier summaries".
+  Generating adds a new summary; nothing is replaced. Provenance comes from the response:
+  source resource, extraction status and partial flag, size and parts, provider, model,
+  prompt version, AI calls and tokens. A resource without a saved file, or whose extraction
+  is pending, failed or found no text (`state`, `extraction_outcome`, `extraction_error`
+  from the resource list), cannot be summarized and says why.
+- **Q&A.** Questions are scoped to the open course. Answers show their citations as links to
+  the cited source cards (resource, location label, excerpt, and the saved file when the
+  resource belongs to this course). `insufficient_evidence` is shown as "Not enough evidence",
+  with the reason, never as an answer. Answers are not stored by the backend, so the thread
+  lasts while the workspace is open.
+- Requests use a synchronous gate (`createMutationGate`), so a double click sends one
+  request. Logic is in `lib/study.mjs` (unit tests: `tests/study.test.mjs`); the browser
+  regression `browser/study.mjs` drives the real pages against fixed API responses.
+
 ## Verification
 
-Run npm ci, npm test and npm run check from frontend. Tests use Node's built-in
+Run npm ci, npm test and npm run check from frontend. With the app running on port 3000, `node browser/accessibility.mjs` and `node browser/study.mjs` run the Chromium regressions (Playwright). Tests use Node's built-in
 test runner and synthetic unit inputs only.

@@ -329,6 +329,8 @@ try {
   await p
     .getByText(/AI summaries are unavailable: You are offline\..*needs an internet connection/)
     .waitFor();
+  // Generate is also disabled while history loads; wait so this checks the offline gate.
+  await p.getByText("No summaries of this resource yet.").waitFor();
   assert.equal(
     await p
       .getByRole("button", { name: /Generate (a new )?summary/ })
@@ -405,6 +407,7 @@ try {
   await p.getByRole("button", { name: /^Resources/ }).click();
   await p.getByRole("button", { name: "AI summary of Lecture 1 Notes" }).click();
   const generate = p.getByRole("button", { name: /Generate (a new )?summary/ }).first();
+  // Generate stays disabled until saved history has loaded, so wait for that first.
   await p.getByText("No summaries of this resource yet.").waitFor();
   await generate.and(p.locator("button:enabled")).waitFor();
   assert.equal(await generate.isDisabled(), false, "AI is available again online");
@@ -426,6 +429,15 @@ try {
   await p.getByText(/could not be reached\. Check your internet connection/).waitFor();
   await p.getByText(/AI summaries are unavailable: You are offline/).waitFor();
   assert.equal(state.posts.length, 1, "one request, not retried automatically");
+
+  // ---- reconnecting with the panel still open: AI comes back without a reload
+  await p.evaluate(() => (window.__sameDocument = true));
+  assert.equal(await generate.isDisabled(), true, "AI is unavailable offline");
+  await setOnline(true);
+  await generate.and(p.locator("button:enabled")).waitFor();
+  assert.equal(await p.getByText(/You are offline/).count(), 0);
+  assert.equal(await p.evaluate(() => window.__sameDocument), true, "no page reload");
+  assert.equal(state.posts.length, 1, "reconnecting does not resend the request");
 
   assert.deepEqual(state.unexpected, []);
   assert.deepEqual(state.external, [], "no request left this computer");

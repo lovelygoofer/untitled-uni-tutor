@@ -1,113 +1,145 @@
 # Untitled Uni Tutor
 
-A local-first academic management platform for individually importing MIT OpenCourseWare courses, organizing their materials, managing coursework, and providing explainable AI-assisted grading.
+**A personal, local-first university learning workspace.**
 
-**Requirements baseline:** v0.2.0  
-**Current phase:** Phase 0 — foundation and OCW importer  
-**First test course:** MIT 18.01SC — Single Variable Calculus
+Untitled Uni Tutor turns individual university courses into a structured, self-paced study environment. Import a course, organize its syllabus and learning materials, manage assignments and deadlines, submit your work, and use optional AI tools to help you understand material and review your progress.
 
-## Principles
-- Local-first: academic records and files remain on the user's machine.
-- Import one user-selected course at a time; never bulk-import the OCW catalog.
-- Preserve the official syllabus while allowing a customizable personal schedule.
-- Explain grading, partial credit, uncertainty, and feedback.
-- Keep AI providers replaceable.
-- SQLite is the source of truth; CSV supports portable tabular records; JSON backup/restore is planned for full-fidelity metadata.
-- Preserve source URLs, attribution, and resource-level licensing metadata.
+It is designed for independent learners who want the structure of a university course without needing to build their own tracking system.
+
+> **Non-commercial project.** Untitled Uni Tutor is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). It is not licensed for commercial use. MIT OpenCourseWare materials and other imported resources remain subject to their own licenses and restrictions; see [content licensing](docs/OCW-LICENSING.md).
+
+## What you can do
+
+- **Build your own course library.** Search for and import one MIT OpenCourseWare course at a time. Review the course edition and resource inventory before choosing what to download.
+- **Follow a structured syllabus.** Keep the source syllabus available while tracking your own progress and personal study dates.
+- **Manage coursework.** View assignments, set personal deadlines, track completion, and keep course work in one place.
+- **Submit and review work.** Upload supported documents or enter written answers. Keep submission history and review AI-assisted evaluations with marks, explanations, feedback and confidence information.
+- **Study with optional AI tools.** Generate summaries of eligible course materials and ask questions grounded in retrieved course sources. Assignment evaluation can use available rubric information; results without an official rubric are labelled provisional.
+- **Keep your work local.** Course records, downloaded materials and submissions are stored on your computer. No account or hosted project server is required.
+- **Continue offline.** Previously imported course information and downloaded materials remain available when the internet is unavailable. Course imports and hosted AI features need an internet connection.
+
+AI features are optional and require a separately configured provider and API key. External AI use is controlled by consent settings. Read [AI setup and provider details](docs/AI.md) before sending course materials or personal submissions to an external provider.
+
+## Get the Windows desktop app
+
+The recommended way to use Untitled Uni Tutor is the Windows desktop installer. It opens in its own window and starts the local backend automatically. You do not need to install Python or Node.js or use a terminal.
+
+1. Open the [Desktop workflow on GitHub Actions](https://github.com/lovelygoofer/untitled-uni-tutor/actions/workflows/desktop.yml).
+2. Open the latest successful run on the `main` branch.
+3. Under **Artifacts**, download the Windows installer ZIP.
+4. Extract the ZIP and run the `*_x64-setup.exe` installer.
+5. Launch **Untitled Uni Tutor** from the Windows Start Menu.
+
+The workflow artifact is a build download and may expire. When a versioned release is published, use the installer attached to that release instead. The installer is currently unsigned, so Windows SmartScreen may identify it as an unrecognised app. Only use installers obtained from this repository.
+
+For full installation, backup, update, restore, uninstall and troubleshooting instructions, see **[Windows desktop guide](docs/DESKTOP.md)**.
+
+## First steps
+
+1. Launch the desktop app and open **Courses**.
+2. Choose **Import a course** and search by course number, title, or an MIT OCW course URL.
+3. Select the course edition. Review the resource inventory and its license information before choosing downloads.
+4. Open the imported course. Use **Syllabus** to plan your progress, **Assignments** to manage work and deadlines, and **Resources** to access course materials.
+5. Submit a written answer or supported file from an assignment. You can review your submission history and, when configured, request an AI-assisted evaluation.
+6. Try course summaries or grounded Q&A when AI is configured and you have enabled the required external-processing consent.
+
+Course imports require direct internet access to MIT OpenCourseWare. The importer follows its request limits and robots.txt policy. It does not support outgoing proxies; if a proxy is configured for the backend, imports stop rather than bypassing the app's public-server checks.
+
+## AI configuration
+
+AI is optional. Without a configured provider, you can still use the local course library, syllabus, assignments, submissions, downloaded resources and progress tracking.
+
+To enable AI in the desktop app:
+
+1. Choose a supported provider and obtain an API key from that provider.
+2. Close Untitled Uni Tutor.
+3. Create `settings.env` in `%LOCALAPPDATA%\\UntitledUniTutor`.
+4. Add the provider settings, following the current examples in [AI setup](docs/AI.md).
+5. Restart the app and review the app's AI consent settings before using external AI features.
+
+Example configuration (replace the placeholder with your own key and a model supported by your provider):
+
+```dotenv
+APP_AI_PROVIDER=anthropic
+APP_AI_ALLOW_EXTERNAL=true
+APP_AI_ANTHROPIC_API_KEY=your-key-here
+APP_AI_ANTHROPIC_MODEL=model-name-here
+```
+
+Keep `settings.env` private. Never commit it, share it, or paste your API key into an issue or support request. The key is read by the local backend; it should not be placed in frontend code.
+
+See [AI providers and configuration](docs/AI.md) for supported providers, consent behavior and troubleshooting.
+
+## Your data and privacy
+
+The Windows desktop app stores its data in your Windows user profile:
+
+```text
+%LOCALAPPDATA%\\UntitledUniTutor
+  app.db       courses, progress, deadlines, submissions and evaluations
+  storage\\    downloaded course files and your uploads
+  backups\\    database backups created before database-format updates
+  logs\\       local troubleshooting logs
+  settings.env optional AI provider configuration
+```
+
+Your academic data is local to your computer by default. AI features can send selected material or submissions to the external provider you configure, but only when the relevant external-AI settings and consent requirements permit it. Review the provider's privacy and retention terms before enabling that workflow.
+
+**Back up your work:** close the app and copy the whole `%LOCALAPPDATA%\\UntitledUniTutor` folder to a safe location. To restore, close the app and put the saved folder back in the same location. The app keeps this data folder when you uninstall the program. See the [desktop guide](docs/DESKTOP.md) for details.
+
+## MIT OpenCourseWare and other learning materials
+
+Untitled Uni Tutor is an independent project and is not affiliated with, endorsed by, or sponsored by MIT.
+
+MIT OpenCourseWare's standard license is generally **Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0)**, but individual resources may have different restrictions, third-party notices or all-rights-reserved status. The importer therefore treats rights at the resource level:
+
+- Resources confirmed as reusable may be offered for selective download, subject to their terms.
+- Restricted, unknown or externally hosted resources may remain link-only.
+- Source URLs, license information and attribution notices should be retained.
+- A course being hosted on MIT OCW does not mean every linked item can be copied or redistributed.
+
+The app's software license does not replace or override the license of any imported material. Users are responsible for respecting the terms that apply to each resource. Read the full [MIT OCW content licensing and handling guide](docs/OCW-LICENSING.md) before redistributing course materials or using them in another context.
 
 ## Documentation
-- [Product specification](docs/SPEC.md)
-- [Architecture](docs/ARCHITECTURE.md)
-- [Roadmap](docs/ROADMAP.md)
-- [Agent instructions](AGENTS.md)
-- [Decision log](docs/DECISIONS.md)
-- [MIT OCW licensing and content-handling guide](docs/OCW-LICENSING.md)
-- [HTTP API](docs/API.md)
-- [AI providers: setup and keys](docs/AI.md)
-- [Windows desktop app: install, back up, update, uninstall, build](docs/DESKTOP.md)
-- [Initial database schema](database/schema.sql) (logical reference; the real schema is managed by Alembic migrations in `backend/alembic/`)
 
-## Stack
-- **Frontend:** Next.js 16, React 19, TypeScript, Tailwind CSS 4 (`frontend/`)
-- **Backend:** Python 3.11+, FastAPI, Pydantic, SQLAlchemy 2.1, Alembic (`backend/`)
-- **Storage:** SQLite and the local filesystem (`data/`, not committed)
+| Guide | What it covers |
+|---|---|
+| [Windows desktop app](docs/DESKTOP.md) | Install, launch, back up, restore, update, uninstall and troubleshoot |
+| [AI setup](docs/AI.md) | Providers, API keys, consent and AI configuration |
+| [MIT OCW licensing](docs/OCW-LICENSING.md) | Resource rights, attribution, restricted content and importer policy |
+| [Product specification](docs/SPEC.md) | Product behavior and requirements |
+| [Architecture](docs/ARCHITECTURE.md) | Application structure and technical design |
+| [HTTP API](docs/API.md) | Local API endpoints and security model |
+| [Decisions](docs/DECISIONS.md) | Recorded product and technical decisions |
 
-Exact versions are pinned in `backend/requirements*.txt` and `frontend/package-lock.json`.
+## For contributors
 
-## Repository layout
-```
-backend/            FastAPI application
-  app/
-    api/            HTTP routes (thin: they call services)
-    core/           configuration and error handling
-    db/             engine, sessions, base model, column types
-    models/         SQLAlchemy models
-    schemas/        Pydantic request/response models
-    services/       application logic
-    main.py         application entry point
-  alembic/          database migrations
-  tests/            pytest tests
-frontend/           Next.js application
-  app/              pages and layout
-  components/       reusable UI components
-  lib/              API client, hooks, configuration
-desktop/            Windows desktop app: Tauri shell, packaging and checks (docs/DESKTOP.md)
-data/               local database and files (created on first run, git-ignored)
-database/           logical schema reference
-docs/               specification, architecture, roadmap, decisions, API
-```
+The Windows desktop app is the recommended end-user experience. Contributors can also run the existing browser-based development setup.
 
-## Getting started (Windows)
-**Just want to use the app?** Install the Windows desktop app instead: no Python,
-Node.js or terminal needed. See [docs/DESKTOP.md](docs/DESKTOP.md). The steps below are
-for development in the browser, which works as before.
+### Technology
 
-You need:
-- **Python 3.11 or newer** (3.12 or 3.13 recommended) from [python.org](https://www.python.org/downloads/). Tick "Add python.exe to PATH" during installation.
-- **Node.js 20.9 or newer** (an LTS release such as 22 or 24) from [nodejs.org](https://nodejs.org/).
-- **Git**.
+- **Desktop:** Tauri 2, Rust and a per-user Windows installer
+- **Frontend:** Next.js, React, TypeScript and Tailwind CSS
+- **Backend:** Python, FastAPI, Pydantic, SQLAlchemy and Alembic
+- **Storage:** SQLite and the local filesystem
+- **AI:** provider-independent orchestration with supported external providers
 
-The commands below are for **PowerShell**. Run the backend and frontend in two separate terminal windows.
+### Run locally on Windows
 
-### 1. Backend
-From the repository root:
+Requirements: Python 3.11+, Node.js 20.9+, and Git. Use PowerShell from the repository root.
+
+**Backend** (first terminal):
 
 ```powershell
 cd backend
 py -3 -m venv .venv
-.\.venv\Scripts\Activate.ps1
+.\\.venv\\Scripts\\Activate.ps1
 pip install -r requirements-dev.txt
-```
-
-If PowerShell refuses to run `Activate.ps1`, allow local scripts once with
-`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` and try again.
-
-Optional: copy the example configuration to change defaults (database path, allowed origins):
-
-```powershell
-Copy-Item ..\.env.example ..\.env
-```
-
-Create or update the database (creates `data/app.db`):
-
-```powershell
 alembic upgrade head
-```
-
-Start the API:
-
-```powershell
 python -m app.serve --reload
 ```
 
-Use the supported launcher (not raw Uvicorn or a reverse proxy); it validates the bind address and disables proxy headers. See [local API security](docs/API.md#local-api-security-u5).
-
-The API runs at http://localhost:8000. Opening that address in a browser shows a short page confirming the backend is running, with links to the health check (http://localhost:8000/api/health, which checks the database), the interactive API docs (http://localhost:8000/api/docs) and the dashboard. The app itself is the frontend, at http://localhost:3000 by default (the first entry of `APP_CORS_ORIGINS`).
-
-Next time, you only need `cd backend`, `.\.venv\Scripts\Activate.ps1` and `python -m app.serve --reload` (plus `alembic upgrade head` after pulling changes that add migrations).
-
-### 2. Frontend
-In a second terminal, from the repository root:
+**Frontend** (second terminal):
 
 ```powershell
 cd frontend
@@ -116,66 +148,24 @@ Copy-Item .env.example .env.local
 npm run dev
 ```
 
-Open http://localhost:3000. The **System status** panel on the dashboard shows whether the backend and database are reachable. Restart `npm run dev` after editing `.env.local`.
+Open http://localhost:3000. The backend API is available at http://localhost:8000. Use the supported backend launcher rather than raw Uvicorn or a reverse proxy; see [local API security](docs/API.md#local-api-security-u5).
 
-### macOS / Linux
-Same steps, with `python3 -m venv .venv`, `source .venv/bin/activate` and `cp` instead of `Copy-Item`.
+For macOS or Linux, use `python3 -m venv .venv`, `source .venv/bin/activate` and `cp` in place of the Windows commands. Desktop packaging is currently documented for Windows.
 
-## Using the app
+### Repository layout
 
-1. Start the backend and the frontend as above, then open http://localhost:3000.
-2. **Courses → Import a course.** Search by course number (`18.01`), title words or an `ocw.mit.edu/courses/...` URL. Pick an edition and confirm it; nothing is downloaded before you confirm.
-3. When reading finishes, review the inventory: each resource shows its type, license, availability and the proposed action. Openly licensed files are downloaded into `data/`; restricted, unknown and unavailable ones, and videos, are kept as links. Change the selection and start the downloads; the report lists what was downloaded, linked, skipped or failed, and **Retry** fetches only the failures.
-4. Open the course: the **Syllabus** tab tracks completion and planned dates, **Assignments** lets you set your own deadlines (OCW publishes none), reveal solutions and submit work (file uploads or a typed answer; text is extracted from PDF, Word and other supported files), and **Resources** opens the downloaded files.
-5. **Refresh** re-reads a course from OCW and keeps your progress; **Remove** deletes the course and the files only it used.
-
-Imports need direct internet access to `ocw.mit.edu`; requests are limited to one per second and follow its robots.txt. Outgoing proxies are not supported: if `HTTPS_PROXY` or `ALL_PROXY` is set for the backend, imports stop with a `proxy_not_supported` message before connecting, because a proxy would bypass the app's check that it only connects to public servers. Start the backend without those variables.
-
-## Where your data lives
-
-By default the database and stored files are in `data/` inside your checkout (`data/app.db` and `data/storage/`). They are set by `APP_DATABASE_URL` and `APP_STORAGE_DIR` in `.env`; relative paths are resolved from the repository root.
-
-**More than one person on the same PC:** give each person their own Windows account. Either each account uses its own checkout, or each account points the two settings at a folder in its own profile, which Windows already keeps private to that account. For example, in that account's `.env`:
-
-```
-APP_DATABASE_URL=sqlite:///C:/Users/<you>/AppData/Local/UntitledUniTutor/app.db
-APP_STORAGE_DIR=C:/Users/<you>/AppData/Local/UntitledUniTutor/storage
+```text
+backend/       FastAPI application, services, migrations and backend tests
+frontend/      Next.js application and browser interface
+desktop/       Tauri shell, Windows packaging and desktop build scripts
+docs/          Product, architecture, API, AI, licensing and desktop guides
+database/      Logical database schema reference
 ```
 
-Create the folder first (SQLite does not create missing folders), then run `alembic upgrade head` in that account. Never point two accounts at the same folder. The app has no logins or in-app profiles (D-019, U4); the Windows account is the boundary between people.
+### License
 
-## Database migrations
-Run Alembic from the `backend` folder with the virtual environment active.
+The application source code is provided under the **PolyForm Noncommercial License 1.0.0**. Commercial use is not permitted under that license. Third-party dependencies and imported educational resources remain subject to their own licenses. See [LICENSE.md](LICENSE.md) and [third-party content licensing](docs/OCW-LICENSING.md).
 
-| Task | Command |
-|---|---|
-| Apply all migrations | `alembic upgrade head` |
-| Show the current revision | `alembic current` |
-| Create a migration after changing models | `alembic revision --autogenerate -m "describe the change"` |
-| Check models and migrations match | `alembic check` |
-| Undo the last migration | `alembic downgrade -1` |
+---
 
-Always review an autogenerated migration before committing it. To start over with an empty database, stop the backend, delete `data/app.db`, and run `alembic upgrade head` again (this erases your local data).
-
-## Checks
-Backend (in `backend/`, virtual environment active):
-
-```powershell
-pytest
-ruff check .
-ruff format --check .
-python scripts/audit_dependencies.py
-```
-
-The last command checks the document-parsing dependencies against their reviewed licence baseline (`docs/EXTRACTION.md`). GitHub Actions runs these backend checks on Linux and Windows for every pull request (`.github/workflows/ci.yml`).
-
-Frontend (in `frontend/`):
-
-```powershell
-npm run check
-```
-
-`npm run check` runs ESLint, Prettier, the TypeScript checker and a production build. Run `npm run format` to fix formatting.
-
-## Phase 0 target
-Start locally, search for an individual MIT OCW course, confirm its edition, import syllabus/resource metadata, selectively download permitted resources, and display the course workspace. Reliability comes before visual polish.
+Untitled Uni Tutor is an independent, non-commercial learning project. It is provided as-is, without a promise of uninterrupted operation or suitability for a particular academic purpose.

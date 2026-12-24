@@ -7,7 +7,7 @@ The original application source code in this repository is licensed under the Po
 
 https://polyformproject.org/licenses/noncommercial/1.0.0
 
-This is a non-commercial source-available license, not an OSI-approved open-source license. It permits use, modification and redistribution only for permitted noncommercial purposes under its terms. Commercial use is not permitted without separate written permission from the copyright holder.
+This is a non-commercial source-available license, not an OSI-approved open-source license. It permits use, modification and redistribution only for permitted purposes under its terms. The license defines any noncommercial purpose as permitted and also expressly permits use by listed organizations, including educational institutions, regardless of their funding source or funding obligations. It does not grant a general commercial-use license. Uses outside the license require separate written permission from the copyright holder.
 
 This license applies to the original Untitled Uni Tutor application code. It does **not** relicense, replace or grant rights to:
 

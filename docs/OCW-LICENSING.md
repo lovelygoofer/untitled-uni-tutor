@@ -4,13 +4,23 @@
 **Last checked:** 2026-12-19  
 **Status:** project guidance, not legal advice.
 
-This document describes how the application should identify, preserve and respect the rights information published with OCW resources. It does **not** grant a license to MIT materials, third-party materials, or this repository's software.
+This document describes how the application should identify, preserve and respect the rights information published with OCW resources. It does not grant a license to MIT materials or third-party materials. The application's own source code is separately licensed under the [PolyForm Noncommercial License 1.0.0](../LICENSE.md).
 
-## 1. The important distinction
+## 1. Two separate licensing layers
+
+Untitled Uni Tutor has its own software license. MIT OCW course materials and other resources have separate content licenses and rights notices.
+
+- **Application source code:** PolyForm Noncommercial License 1.0.0. It allows use, modification and redistribution only for permitted noncommercial purposes under its terms. Commercial use is not permitted without separate written permission. See [LICENSE.md](../LICENSE.md).
+- **MIT OCW resources:** generally CC BY-NC-SA 4.0 where the individual resource is covered by the standard OCW license.
+- **Third-party resources and dependencies:** remain under their own applicable licenses and notices.
+
+The application's noncommercial software license does not automatically apply to imported materials. Likewise, an OCW content license does not grant rights to the application's source code.
+
+## 2. The important distinction
 
 MIT OCW is openly licensed, but **not every item displayed on an OCW course page is necessarily covered by the OCW Creative Commons license**.
 
-MIT's current OCW terms identify the standard license as **Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0)**. MIT says the vast majority of OCW materials are covered unless marked otherwise. Some third-party material is included under permission and may carry a required credit line. Other material is marked **"All rights reserved"** and is included for viewing under a fair-use rationale; that material is not covered by the OCW Creative Commons license.
+MIT's OCW terms identify the standard license as **Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0)**. MIT says the vast majority of OCW materials are covered unless marked otherwise. Some third-party material is included under permission and may carry a required credit line. Other material is marked **"All rights reserved"** and is included for viewing under a fair-use rationale; that material is not covered by the OCW Creative Commons license.
 
 Therefore:
 
@@ -21,14 +31,14 @@ Therefore:
 
 Official sources are linked in [§10](#10-official-sources).
 
-## 2. Standard OCW license: CC BY-NC-SA 4.0
+## 3. Standard OCW license: CC BY-NC-SA 4.0
 
 For material actually covered by CC BY-NC-SA 4.0, the license permits copying, redistribution and adaptation, subject to its conditions.
 
 | Element | Practical meaning |
 |---|---|
 | **BY — Attribution** | Give appropriate credit, identify the source, link to the license, and indicate whether changes were made. Preserve supplied creator, copyright, license and disclaimer notices where applicable. Do not imply MIT or an instructor endorses this application or its output. |
-| **NC — NonCommercial** | Do not use the licensed material for purposes primarily intended for or directed toward commercial advantage or monetary compensation. Do not assume that calling a product educational or keeping it free automatically resolves every commercial-use question. |
+| **NC — NonCommercial** | Do not use the licensed material for purposes primarily intended for or directed toward commercial advantage or monetary compensation. |
 | **SA — ShareAlike** | If distributing adapted material, distribute the adaptation under the same license or a compatible license as required by the legal code. |
 | **No additional restrictions** | Do not impose legal terms or technological measures that prevent others from exercising rights the license grants. |
 
@@ -36,13 +46,13 @@ The deed is a readable summary; the [full legal code](https://creativecommons.or
 
 ### What this means for this project
 
-The intended baseline is a private, local-first study tool. For resources confirmed to be under the standard OCW license, the app may support the non-commercial uses allowed by that license, while preserving attribution and license metadata.
+Untitled Uni Tutor is intended as a non-commercial, private, local-first study tool. For resources confirmed to be under the standard OCW license, the app may support the non-commercial uses allowed by that license, while preserving attribution and license metadata.
 
-This is not a blanket approval for public hosting, paid access, advertising, commercial deployment, redistribution of course packs, or bundling OCW content into a commercial product. Those uses need separate review.
+This is not a blanket approval for public hosting, paid access, advertising, commercial deployment, redistribution of course packs, or bundling OCW content into another product. Those uses need separate review and may require permission from the rights holder.
 
-Do not assume that the entire application must be licensed under CC BY-NC-SA merely because it can store or display CC-licensed course materials. Conversely, do not assume that the app's own software license overrides the conditions attached to imported content. Keep software licensing and content licensing separate.
+Do not assume that the entire application must be licensed under CC BY-NC-SA merely because it can store or display CC-licensed course materials. Conversely, do not assume that the application's PolyForm license overrides the conditions attached to imported content. Keep software licensing and content licensing separate.
 
-## 3. Resource categories and required handling
+## 4. Resource categories and required handling
 
 The application should use the following conservative operational categories. These are application classifications, not legal conclusions.
 
@@ -68,7 +78,7 @@ MIT's guidance distinguishes this material from the standard OCW-licensed conten
 
 The application should keep the source link and a clear restricted status, rather than making a local copy.
 
-## 4. Rights metadata and precedence
+## 5. Rights metadata and precedence
 
 The importer must preserve the source's rights information without silently normalizing away the original evidence.
 
@@ -90,9 +100,7 @@ For every discovered resource, retain at least:
 4. Conflicting or ambiguous notices produce `unknown` or `restricted`, not `open_license`.
 5. Keep the original source strings verbatim alongside normalized values. Do not replace the raw evidence with a guessed SPDX identifier or a guessed Creative Commons URL.
 
-The current importer specification already models `rights_class`, `rights_source`, `license_raw` and `attribution_raw` on each resource. This guide clarifies how those fields should be interpreted.
-
-## 5. Attribution display
+## 6. Attribution display
 
 For any locally stored or displayed resource, show attribution in a place a user can find without having to inspect database records.
 
@@ -112,7 +120,7 @@ Example format (populate from actual source metadata; do not invent missing name
 
 This is a template, not a substitute for retaining all notices required by the source and license.
 
-## 6. AI features and external services
+## 7. AI features and external services
 
 Content licensing and user privacy consent are separate questions.
 
@@ -123,14 +131,13 @@ For this project:
 - Do not use imported OCW materials to train or fine-tune a model as part of the current scope.
 - Do not send `restricted` or `unknown` resources to external AI services.
 - Do not assume that permission to view or locally store a resource automatically permits external AI processing.
-- Before implementing AI summarization or Q&A over course materials, define a resource-rights gate and document which providers receive which content.
-- Keep the approved D-016 consent rules: external AI is off by default; course-material consent is per course and revocable; each personal submission sent externally requires its own explicit consent.
+- Keep external AI disabled unless the user configures a provider and explicitly enables the relevant consent.
 - A user's consent to transmit their data is not a substitute for copyright permission from the content owner.
 - Record provider, data categories and source references for any approved external processing.
 
 Whether a particular AI inference workflow is permitted by a particular resource license can depend on the facts and applicable law. Do not make a blanket legal claim in code or UI.
 
-## 7. External links and linked platforms
+## 8. External links and linked platforms
 
 A link from an OCW page to YouTube, archive.org, a publisher, a library, a textbook platform or another website does not make that external site's content subject to the OCW license.
 
@@ -140,7 +147,7 @@ A link from an OCW page to YouTube, archive.org, a publisher, a library, a textb
 - Keep videos link-only by default, consistent with the importer specification.
 - Do not scrape or download external content merely because an OCW page links to it.
 
-## 8. Implementation policy for the importer
+## 9. Implementation policy for the importer
 
 The importer should apply these rules in order:
 
@@ -157,15 +164,15 @@ The importer should apply these rules in order:
 
 Do not treat HTTP status, file extension, MIME type, or successful access to a file URL as evidence of permission to copy it.
 
-## 9. Scope and limitations
+## 10. Scope and limitations
 
 This document is an engineering policy based on the official sources below. It is not legal advice and does not resolve every jurisdiction-specific question, fair-use/fair-dealing issue, privacy/publicity right, trademark issue, or license compatibility question.
 
 When the source is unclear, the safe product behavior is to preserve a link and ask for review rather than copy the material. For public redistribution, commercial use, or a disputed resource, obtain qualified legal guidance or permission from the relevant rights holder.
 
-This guide concerns **MIT OCW content**. It does not select a license for Untitled Uni Tutor's source code. The repository currently has no root `LICENSE` file; the owner should make a separate decision about the software license before public code reuse is invited.
+This guide concerns **MIT OCW content**. It does not change the license for Untitled Uni Tutor's source code, which is covered separately by the [PolyForm Noncommercial License 1.0.0](../LICENSE.md).
 
-## 10. Official sources
+## 11. Official sources
 
 Checked 2026-12-19:
 
@@ -174,5 +181,6 @@ Checked 2026-12-19:
 3. [MIT Learn — How is "all rights reserved" content different from the rest of MIT OCW's content?](https://support.learn.mit.edu/hc/en-us/articles/42907355551259-How-is-all-rights-reserved-content-different-from-the-rest-of-MIT-OCW-s-content) — distinction between CC-licensed materials, permission credit lines and all-rights-reserved items.
 4. [MIT Learn — What are the requirements of use for MIT OpenCourseWare?](https://support.learn.mit.edu/hc/en-us/articles/42909882604315-What-are-the-requirements-of-use-for-MIT-OpenCourseWare) — attribution, non-commercial and ShareAlike requirements.
 5. [Creative Commons — CC BY-NC-SA 4.0 deed](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.en) and [full legal code](https://creativecommons.org/licenses/by-nc-sa/4.0/legalcode) — license summary and controlling legal text.
+6. [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0) — license for the application's original source code.
 
-Re-check the live terms and each resource's notices when implementing the importer; this document is a snapshot of the sources checked on the date above.
+Re-check the live terms and each resource's notices when implementing or using the importer; this document is a snapshot of the sources checked on the date above.

@@ -6,7 +6,7 @@ Untitled Uni Tutor turns individual university courses into a structured, self-p
 
 It is designed for independent learners who want the structure of a university course without needing to build their own tracking system.
 
-> **Non-commercial project.** Untitled Uni Tutor is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). It is not licensed for commercial use. MIT OpenCourseWare materials and other imported resources remain subject to their own licenses and restrictions; see [content licensing](docs/OCW-LICENSING.md).
+> **Non-commercial project.** Untitled Uni Tutor uses the [PolyForm Noncommercial License 1.0.0](LICENSE.md). The license is intended for non-commercial use and includes a specific permitted-use provision for listed organizations, including educational institutions, regardless of funding source. It does not grant a general commercial-use license. MIT OpenCourseWare materials and other imported resources remain subject to their own licenses and restrictions; see [content licensing](docs/OCW-LICENSING.md).
 
 ## What you can do
 
@@ -164,7 +164,7 @@ database/      Logical database schema reference
 
 ### License
 
-The application source code is provided under the **PolyForm Noncommercial License 1.0.0**. Commercial use is not permitted under that license. Third-party dependencies and imported educational resources remain subject to their own licenses. See [LICENSE.md](LICENSE.md) and [third-party content licensing](docs/OCW-LICENSING.md).
+The application source code is provided under the **PolyForm Noncommercial License 1.0.0**. Its permitted purposes are noncommercial, with a specific provision for listed organizations such as educational institutions regardless of funding source. Third-party dependencies and imported educational resources remain subject to their own licenses. See [LICENSE.md](LICENSE.md) and [third-party content licensing](docs/OCW-LICENSING.md).
 
 ---
 

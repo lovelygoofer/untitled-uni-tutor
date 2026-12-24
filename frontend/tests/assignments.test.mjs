@@ -15,6 +15,7 @@ import {
   deadlineState,
   displayDeadline,
   filterAssignments,
+  scheduledAssignments,
 } from "../lib/assignments.mjs";
 
 test("filter and sort personal deadlines without changing input", () => {
@@ -134,4 +135,36 @@ test("deletion requires user origin and an affirmative confirmation", () => {
     }),
     true,
   );
+});
+
+test("a deadline is overdue from its exact instant, as in the backend", () => {
+  const at = Date.parse("2027-01-15T17:00:00Z");
+  const row = { completion_status: "not_started", personal_deadline: "2027-01-15T12:00:00-05:00" };
+  assert.equal(deadlineState(row, at - 1), "Upcoming");
+  assert.equal(deadlineState(row, at), "Overdue");
+  assert.equal(deadlineState(row, at + 1), "Overdue");
+});
+
+test("scheduled work is open, dated and sorted by instant rather than by text", () => {
+  const row = (id, personal_deadline, completion_status = "not_started") => ({
+    id,
+    personal_deadline,
+    completion_status,
+  });
+  const rows = [
+    row("later", "2026-12-24T20:00:00Z"),
+    row("sooner", "2026-12-25T01:00:00+07:00"), // 18:00Z, but sorts last as text
+    row("overdue", "2026-12-20T00:00:00Z", "in_progress"),
+    row("none", null),
+    row("invalid", "2026-12-24T20:00"),
+    row("done", "2026-12-01T00:00:00Z", "completed"),
+    row("skipped", "2027-12-01T00:00:00Z", "skipped"),
+  ];
+  const before = [...rows];
+  const now = Date.parse("2026-12-24T12:00:00Z");
+  assert.deepEqual(
+    scheduledAssignments(rows, now).map((r) => r.id),
+    ["overdue", "sooner", "later"],
+  );
+  assert.deepEqual(rows, before);
 });

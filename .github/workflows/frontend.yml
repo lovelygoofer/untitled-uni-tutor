@@ -37,6 +37,7 @@ jobs:
           node browser/study.mjs
           node browser/evaluations.mjs
           node browser/offline.mjs
+          node browser/deadlines.mjs
           node browser/syllabus.mjs
       # Hydration mismatches are reported only by development React (#82).
       - run: |

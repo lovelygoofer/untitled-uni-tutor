@@ -29,7 +29,15 @@ export function deadlineState(row, now) {
   if (["completed", "skipped"].includes(row.completion_status)) return "Closed";
   const time = deadlineTime(row.personal_deadline);
   if (time === null) return "Unscheduled";
-  return time < now ? "Overdue" : "Upcoming";
+  // Same boundary as the backend's deadline_status: due exactly now is overdue.
+  return time <= now ? "Overdue" : "Upcoming";
+}
+
+/** Open work that has a personal deadline, earliest instant first (so overdue leads). */
+export function scheduledAssignments(rows, now) {
+  return rows
+    .filter((row) => ["Overdue", "Upcoming"].includes(deadlineState(row, now)))
+    .sort((a, b) => deadlineTime(a.personal_deadline) - deadlineTime(b.personal_deadline));
 }
 
 export function deadlinePatch(value) {

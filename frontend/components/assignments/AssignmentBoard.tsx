@@ -4,6 +4,7 @@ import Link from "next/link";
 import { assignmentWorkspaceHref } from "@/lib/workspace.mjs";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { useDeadlineClock } from "@/components/assignments/useDeadlineClock";
 import { ApiError, apiGet, apiWrite } from "@/lib/api/client";
 import {
   assignmentPath,
@@ -136,7 +137,7 @@ export function AssignmentBoard() {
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
-  const [now, setNow] = useState(0);
+  const now = useDeadlineClock();
   const gate = useMemo(() => createMutationGate(), []);
   const requestVersion = useMemo(() => createRequestVersion(), []);
   const pendingRead = useRef<AbortController | null>(null);
@@ -162,7 +163,6 @@ export function AssignmentBoard() {
         }
         if (controller.signal.aborted || !requestVersion.isCurrent(token)) return false;
         setLoad({ state: "ready", data: { assignments: a.assignments, courses: c.courses } });
-        setNow(Date.now());
         return true;
       } catch (error) {
         if (controller.signal.aborted || !requestVersion.isCurrent(token)) return false;
@@ -315,7 +315,7 @@ export function AssignmentBoard() {
         )}
       </fieldset>
       <section className="space-y-3">
-        <h2 className="text-xl font-semibold">Coursework and upcoming deadlines</h2>
+        <h2 className="text-xl font-semibold">Coursework and personal deadlines</h2>
         <div className="grid gap-3 sm:grid-cols-2">
           <label>
             Filter by course

@@ -1,3 +1,5 @@
+import { deadlinePatch, displayDeadline } from "./assignments.mjs";
+
 // React calls these updaters with the latest workspace, even for out-of-order responses.
 export function updateCoursework(courseId, collection, update) {
   return (course) => {
@@ -23,17 +25,13 @@ export function replaceRecord(saved) {
 }
 
 export function deadlineEdit(iso, draft) {
-  const date = iso && new Date(iso);
-  const persisted = date
-    ? new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
-    : "";
+  const value = displayDeadline(iso);
+  const persisted = value.endsWith("Z") ? value.slice(0, 16) : "";
   return { persisted, value: draft ?? persisted, dirty: draft !== null && draft !== persisted };
 }
 
 export async function saveDeadline(draft, patch, reset) {
-  const saved = await patch(
-    draft ? { personal_deadline: new Date(draft).toISOString() } : { clear_deadline: true },
-  );
+  const saved = await patch(deadlinePatch(draft));
   reset();
   return saved;
 }

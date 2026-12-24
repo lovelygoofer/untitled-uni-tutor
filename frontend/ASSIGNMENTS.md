@@ -7,7 +7,12 @@ Integrated with PR #41; create, edit, complete/skip and delete were checked live
 against a running backend.
 
 Personal deadlines use UTC explicitly for both input and display, avoiding
-daylight-saving ambiguity. Official deadlines are read-only source strings.
+daylight-saving ambiguity. This holds on the dashboard, the assignment board, the
+course overview, the course assignment list and both create forms, whatever the
+browser's time zone. Work is labelled Overdue (due now or earlier, as in the backend's
+`deadline_status`), Upcoming, Unscheduled or Closed in text, not only by colour.
+`useDeadlineClock` updates those labels every 30 seconds while a page stays open.
+`browser/deadlines.mjs` checks this in four time zones. Official deadlines are read-only source strings.
 Completion and skipping use the patch endpoint; only source=user exposes
 deletion. Successful writes reload server records; no optimistic persistence.
 Tests cover pure presentation and request path helpers.

@@ -72,7 +72,7 @@ test("failed deadline save keeps the local draft separate from the saved date un
     value: "2026-11-10T15:45",
     dirty: true,
   });
-  const expected = new Date(draft).toISOString();
+  const expected = new Date(draft + "Z").toISOString();
   const response = { personal_deadline: expected, id: "a" };
   const result = await gate.run(() =>
     saveDeadline(
@@ -228,4 +228,34 @@ test("assignment progress still counts every assignment", () => {
     assignments_total: 1,
     assignments_completed: 1,
   });
+});
+
+test("workspace deadline uses UTC across offsets and daylight saving transitions", async (t) => {
+  const original = process.env.TZ;
+  t.after(() => {
+    if (original === undefined) delete process.env.TZ;
+    else process.env.TZ = original;
+  });
+  // [zone, offset on 2027-01-01, local times that zone skips or repeats]
+  const zones = [
+    ["UTC", 0, []],
+    ["America/New_York", 300, ["2027-03-14T02:30", "2027-11-07T01:30"]],
+    ["Europe/Berlin", -60, ["2027-03-28T02:30", "2027-10-31T02:30"]],
+    ["Asia/Kolkata", -330, []],
+    ["Pacific/Auckland", -780, ["2027-09-26T02:30", "2027-04-04T02:30"]],
+  ];
+  for (const [zone, offset, transitions] of zones) {
+    process.env.TZ = zone;
+    assert.equal(new Date("2027-01-01T00:00:00Z").getTimezoneOffset(), offset, zone);
+    assert.equal(deadlineEdit("2027-01-01T23:45:00-05:00", null).value, "2027-01-02T04:45");
+    for (const typed of ["2027-03-14T02:30", "2027-12-31T23:59", ...transitions]) {
+      const saved = await saveDeadline(
+        typed,
+        async (body) => body,
+        () => {},
+      );
+      assert.deepEqual(saved, { personal_deadline: typed + ":00.000Z" }, zone);
+      assert.equal(deadlineEdit(saved.personal_deadline, null).value, typed, zone);
+    }
+  }
 });

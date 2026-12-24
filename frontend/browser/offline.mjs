@@ -359,12 +359,12 @@ try {
   await p.getByRole("button", { name: /^Assignments/ }).click();
   await p.getByText("Problem set 1").first().waitFor();
   await p.getByLabel("Status for Problem set 1").selectOption("completed");
-  await p.getByText("Saved: Not set (local time)").waitFor();
+  await p.getByText("Saved: Not set (UTC)").waitFor();
   await p.locator('input[type="datetime-local"]').first().fill("2027-01-15T17:00");
   await p.getByRole("button", { name: "Save / retry" }).click();
   await p.getByText(/^Saved: (?!Not set)/).waitFor();
   assert.equal(state.assignment.completion_status, "completed");
-  assert.ok(state.assignment.personal_deadline, "deadline saved locally");
+  assert.equal(state.assignment.personal_deadline, "2027-01-15T17:00:00.000Z");
   assert.equal(state.syllabus.completion_status, "completed");
   const editsOffline = state.patches.length;
   assert.equal(editsOffline, 3, "one request per edit");

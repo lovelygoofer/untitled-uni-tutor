@@ -26,7 +26,13 @@ export const kinds: Kind[];
 export function deadlineTime(value: string | null): number | null;
 export function displayDeadline(value: string | null): string;
 export function filterAssignments(rows: Assignment[], course: string, status: string): Assignment[];
-export function deadlineState(row: Assignment, now: number): string;
+export function deadlineState(
+  row: Pick<Assignment, "personal_deadline" | "completion_status">,
+  now: number,
+): "Closed" | "Unscheduled" | "Overdue" | "Upcoming";
+export function scheduledAssignments<
+  T extends Pick<Assignment, "personal_deadline" | "completion_status">,
+>(rows: T[], now: number): T[];
 export function deadlinePatch(
   value: string,
 ): { clear_deadline: true } | { personal_deadline: string };

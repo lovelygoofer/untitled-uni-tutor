@@ -118,7 +118,7 @@ The backend keeps three kinds of date apart. The rules live in `backend/app/serv
 **Setting a personal deadline** (`POST /api/courses/{id}/assignments`, `PATCH /api/assignments/{id}`) takes exactly one of:
 
 - `personal_deadline`: an ISO 8601 string with an offset. Values without an offset, and numbers (which could be seconds or milliseconds), are refused with `422 validation_error`.
-- `personal_deadline_local` + `time_zone`: a wall-clock time `YYYY-MM-DDTHH:MM[:SS]` and an IANA zone such as `America/New_York`. This is the form a browser should send, because the backend then checks daylight saving:
+- `personal_deadline_local` + `time_zone`: a wall-clock time `YYYY-MM-DDTHH:MM[:SS]` and an IANA zone such as `America/New_York`. A client that collects local times should send this form, because the backend then checks daylight saving:
   - A time the clocks skip (for example 2027-03-14 02:30 in New York) gives `422 nonexistent_local_time`. `details` holds `before_gap_utc` and `after_gap_utc`. Nothing is shifted silently.
   - A time that happens twice (for example 2027-11-07 01:30 in New York) gives `422 ambiguous_local_time`, with `earlier_utc` and `later_utc` in `details`. To resolve it, send the same request again with `occurrence: "earlier"` or `"later"`.
   - An unknown zone gives `422 invalid_time_zone`.
@@ -136,7 +136,7 @@ The backend keeps three kinds of date apart. The rules live in `backend/app/serv
 | `overdue` | The personal deadline has been reached (`deadline <= deadline_status_as_of`). |
 | `upcoming` | The personal deadline is still in the future. |
 
-Official dates never make work overdue: OCW courses are archived editions, and a date-only value has no time zone that decides when its day ends. Clients should display personal deadlines in the browser's time zone and name that zone. They should label each status in text, not only by colour.
+Official dates never make work overdue: OCW courses are archived editions, and a date-only value has no time zone that decides when its day ends. Clients must name the zone they show personal deadlines in. This app's frontend enters and displays them in UTC on every page (`frontend/ASSIGNMENTS.md`), so daylight saving never skips or repeats a time. Clients should label each status in text, not only by colour.
 
 ## Course syllabus and specifications (#80)
 

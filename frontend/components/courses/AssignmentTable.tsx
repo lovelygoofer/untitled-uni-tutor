@@ -22,7 +22,7 @@ import {
   replaceRecord,
   submittedAssignment,
 } from "@/lib/coursework.mjs";
-import { canDelete, createMutationGate, confirmDelete } from "@/lib/assignments.mjs";
+import { canDelete, createMutationGate, confirmDelete, deadlineState } from "@/lib/assignments.mjs";
 
 const STATUS_LABELS: Record<CompletionStatus, string> = {
   not_started: "Not started",
@@ -31,11 +31,12 @@ const STATUS_LABELS: Record<CompletionStatus, string> = {
   skipped: "Skipped",
 };
 
-export function deadlineTone(a: Assignment): string {
-  if (!a.personal_deadline || a.completion_status === "completed") return "text-stone-500";
-  const ms = new Date(a.personal_deadline).getTime() - Date.now();
-  if (ms < 0) return "text-red-700 font-medium";
-  if (ms < 3 * 24 * 3600 * 1000) return "text-amber-800 font-medium";
+export function deadlineTone(a: Assignment, now: number): string {
+  const state = deadlineState(a, now);
+  if (state === "Overdue") return "text-red-700 font-medium";
+  if (state !== "Upcoming") return "text-stone-500";
+  if (deadlineState(a, now + 3 * 24 * 3600 * 1000) === "Overdue")
+    return "text-amber-800 font-medium";
   return "text-stone-700";
 }
 
@@ -46,12 +47,14 @@ function ResourceLink({ resource, label }: { resource?: Resource; label: string 
 
 function Row({
   assignment,
+  now,
   resources,
   showCourse,
   onChange,
   onDelete,
 }: {
   assignment: Assignment;
+  now: number;
   resources: Map<string, Resource>;
   showCourse: boolean;
   onChange: (a: Assignment) => void;
@@ -181,15 +184,16 @@ function Row({
           ) : null}
         </div>
         <label className="text-xs text-stone-600">
-          <span className="block">My deadline</span>
+          <span className="block">My deadline (UTC)</span>
           <input
             type="datetime-local"
-            className={`max-w-full rounded border border-stone-300 px-2 py-1 text-xs ${deadlineTone(a)}`}
+            className={`max-w-full rounded border border-stone-300 px-2 py-1 text-xs ${deadlineTone(a, now)}`}
             value={edit.value}
             disabled={busy || submissionBusy}
             onChange={(e) => setDraft(e.target.value)}
           />
-          <span className="block">Saved: {edit.persisted || "Not set"} (local time)</span>
+          <span className="block">Saved: {edit.persisted || "Not set"} (UTC)</span>
+          <span className="block">{deadlineState(a, now)}</span>
           {edit.dirty ? (
             <span className="block">
               Unsaved draft
@@ -267,11 +271,14 @@ function Row({
 
 export function AssignmentTable({
   assignments,
+  now,
   resources = [],
   showCourse = false,
   onChange,
 }: {
   assignments: Assignment[];
+  /** From useDeadlineClock in the view that loads the assignments. */
+  now: number;
   resources?: Resource[];
   showCourse?: boolean;
   onChange: (update: (previous: Assignment[]) => Assignment[]) => void;
@@ -283,6 +290,7 @@ export function AssignmentTable({
         <Row
           key={a.id}
           assignment={a}
+          now={now}
           resources={byId}
           showCourse={showCourse}
           onChange={(updated) => onChange(replaceRecord(updated))}

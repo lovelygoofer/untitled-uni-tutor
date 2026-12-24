@@ -2,7 +2,9 @@
 
 Values come from (highest priority first):
 1. Real environment variables, e.g. ``APP_DATABASE_URL``.
-2. The ``.env`` file in the repository root (copy ``.env.example`` to create it).
+2. The ``.env`` file in the repository root (copy ``.env.example`` to create it), or
+   the file named by ``APP_ENV_FILE`` (the desktop app uses ``settings.env`` in its
+   per-user data folder, #54).
 3. The defaults below.
 
 Relative paths (in ``APP_DATABASE_URL`` and ``APP_STORAGE_DIR``) are resolved
@@ -10,6 +12,8 @@ against the repository root, so the backend finds the same ``data/`` folder no
 matter which directory you start it from.
 """
 
+import os
+import sys
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -22,9 +26,16 @@ from sqlalchemy.engine import make_url
 APP_NAME = "Untitled Uni Tutor"
 APP_VERSION = "0.1.0"
 
-# backend/app/core/config.py -> parents[3] is the repository root.
-REPO_ROOT = Path(__file__).resolve().parents[3]
+# backend/app/core/config.py -> parents[3] is the repository root. In the packaged
+# desktop backend (#54) the bundle folder plays that role: it holds backend/alembic.
+# The desktop launcher always passes absolute data paths, so nothing relative is
+# ever resolved into the installation folder.
+if getattr(sys, "frozen", False):
+    REPO_ROOT = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent)).resolve()
+else:
+    REPO_ROOT = Path(__file__).resolve().parents[3]
 BACKEND_DIR = REPO_ROOT / "backend"
+ENV_FILE = Path(os.environ.get("APP_ENV_FILE") or REPO_ROOT / ".env")
 
 MIB = 1024 * 1024
 # File size limits (docs/specs/file-ingestion.md section 5, decision D6).
@@ -39,7 +50,7 @@ AIProviderName = Literal["none", "fake", "anthropic", "openai"]
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=REPO_ROOT / ".env",
+        env_file=ENV_FILE,
         env_file_encoding="utf-8",
         env_prefix="APP_",
         extra="ignore",
@@ -145,6 +156,11 @@ class Settings(BaseSettings):
     # Optional JSON price table you maintain (docs/AI.md#cost-estimates). Without it,
     # or for a model it does not list, costs are recorded as unknown, never as zero.
     ai_price_table_file: Path | None = None
+
+    # Folder of the static frontend export (``NEXT_OUTPUT=export``). When set, the
+    # backend serves the app on its own origin instead of the landing page; the
+    # desktop app uses this (#54). Unset for browser development.
+    frontend_dir: Path | None = None
 
     @field_validator("ai_anthropic_api_key", "ai_openai_api_key", mode="before")
     @classmethod

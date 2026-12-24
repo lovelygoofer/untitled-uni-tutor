@@ -24,6 +24,7 @@ A local-first academic management platform for individually importing MIT OpenCo
 - [MIT OCW licensing and content-handling guide](docs/OCW-LICENSING.md)
 - [HTTP API](docs/API.md)
 - [AI providers: setup and keys](docs/AI.md)
+- [Windows desktop app: install, back up, update, uninstall, build](docs/DESKTOP.md)
 - [Initial database schema](database/schema.sql) (logical reference; the real schema is managed by Alembic migrations in `backend/alembic/`)
 
 ## Stack
@@ -50,12 +51,17 @@ frontend/           Next.js application
   app/              pages and layout
   components/       reusable UI components
   lib/              API client, hooks, configuration
+desktop/            Windows desktop app: Tauri shell, packaging and checks (docs/DESKTOP.md)
 data/               local database and files (created on first run, git-ignored)
 database/           logical schema reference
 docs/               specification, architecture, roadmap, decisions, API
 ```
 
 ## Getting started (Windows)
+**Just want to use the app?** Install the Windows desktop app instead: no Python,
+Node.js or terminal needed. See [docs/DESKTOP.md](docs/DESKTOP.md). The steps below are
+for development in the browser, which works as before.
+
 You need:
 - **Python 3.11 or newer** (3.12 or 3.13 recommended) from [python.org](https://www.python.org/downloads/). Tick "Add python.exe to PATH" during installation.
 - **Node.js 20.9 or newer** (an LTS release such as 22 or 24) from [nodejs.org](https://nodejs.org/).

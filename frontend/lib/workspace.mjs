@@ -130,3 +130,19 @@ export function resourceCategory(resource) {
     return "captions";
   return resource.category;
 }
+
+/**
+ * The course id in a `/courses/{id}` path, or null (#54). The placeholder `_` of
+ * the static desktop build and the `/courses/import` page are not course ids.
+ */
+export function courseIdFromPath(pathname) {
+  const match = /^\/courses\/([^/?#]+)\/?$/.exec(pathname ?? "");
+  if (!match) return null;
+  let id;
+  try {
+    id = decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
+  return id === "_" || id === "import" ? null : id;
+}

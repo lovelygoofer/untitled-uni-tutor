@@ -1,0 +1,4 @@
+# Build tools for the Windows desktop app (#54); not needed to run or develop the
+# backend. Includes the runtime dependencies, which are bundled into the app.
+-r requirements.txt
+pyinstaller==6.22.3

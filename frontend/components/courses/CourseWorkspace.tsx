@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
 import { AssignmentTable } from "@/components/courses/AssignmentTable";
@@ -37,7 +37,13 @@ import {
   CourseSpecificationsDisclosure,
   OfficialSyllabusContent,
 } from "@/components/courses/OfficialSyllabus";
-import { safeSourceUrl, sections, resourceCategory, workspaceSection } from "@/lib/workspace.mjs";
+import {
+  courseIdFromPath,
+  safeSourceUrl,
+  sections,
+  resourceCategory,
+  workspaceSection,
+} from "@/lib/workspace.mjs";
 
 type Tab = (typeof sections)[number]["id"];
 
@@ -693,11 +699,14 @@ export function CourseWorkspace({
 /** Reads the course id from the address (``/courses/<id>``). */
 export function CourseWorkspaceRoute() {
   const params = useParams<{ courseId: string }>();
+  // The desktop build serves one exported page for every course, so the URL is
+  // the source of truth for the id (#54); the route parameter is the fallback.
+  const courseId = courseIdFromPath(usePathname()) ?? params.courseId;
   const assignmentId = useSearchParams().get("assignment");
   return (
     <CourseWorkspace
-      key={params.courseId + ":" + (assignmentId ?? "")}
-      courseId={params.courseId}
+      key={courseId + ":" + (assignmentId ?? "")}
+      courseId={courseId}
       assignmentId={assignmentId}
     />
   );

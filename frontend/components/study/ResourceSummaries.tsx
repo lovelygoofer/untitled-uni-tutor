@@ -107,6 +107,7 @@ export function ResourceSummaries({
     const controller = new AbortController();
     listSummaries(courseId, resource.id, controller.signal)
       .then((r) => {
+        if (controller.signal.aborted) return;
         setLoadError(null);
         setHistory(r.summaries.filter((s) => summaryMatches(s, courseId, resource.id)));
       })
@@ -117,7 +118,7 @@ export function ResourceSummaries({
   }, [courseId, resource.id, loadVersion]);
 
   async function generate() {
-    if (gate.isBusy()) return;
+    if (gate.isBusy() || history === null || loadError) return;
     setPending(true);
     setFailure(null);
     try {
@@ -141,7 +142,11 @@ export function ResourceSummaries({
   return (
     <div className="mt-2 min-w-0 space-y-3 rounded-lg bg-stone-50 p-3">
       <div className="flex flex-wrap items-center gap-2">
-        <Button onClick={generate} disabled={pending || blocked} aria-busy={pending}>
+        <Button
+          onClick={generate}
+          disabled={pending || blocked || history === null || Boolean(loadError)}
+          aria-busy={pending}
+        >
           {pending ? "Summarizing…" : latest ? "Generate a new summary" : "Generate summary"}
         </Button>
         <span className="text-xs text-stone-500">
@@ -173,7 +178,15 @@ export function ResourceSummaries({
       {loadError ? (
         <div className="space-y-2">
           <ErrorNote failure={loadError} label="Earlier summaries could not be loaded" />
-          <Button onClick={() => setLoadVersion((v) => v + 1)}>Retry loading summaries</Button>
+          <Button
+            onClick={() => {
+              setLoadError(null);
+              setHistory(null);
+              setLoadVersion((v) => v + 1);
+            }}
+          >
+            Retry loading summaries
+          </Button>
         </div>
       ) : history === null ? (
         <p role="status" className="text-xs text-stone-500">

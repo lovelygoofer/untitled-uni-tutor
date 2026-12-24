@@ -298,13 +298,21 @@ export function AssignmentEvaluations({
     const list = ids ? ids.split(",") : [];
     Promise.all(list.map((id) => listEvaluations(id, controller.signal)))
       .then((all) => {
+        if (controller.signal.aborted) return;
         setHistoryError(null);
         setHistories(Object.fromEntries(list.map((id, i) => [id, all[i].evaluations])));
       })
       .catch((e) => {
         if (!controller.signal.aborted) setHistoryError(evaluationError(e));
       });
-    getAssignmentResult(assignmentId, controller.signal).then(setResult, () => setResult(null));
+    getAssignmentResult(assignmentId, controller.signal).then(
+      (value) => {
+        if (!controller.signal.aborted) setResult(value);
+      },
+      () => {
+        if (!controller.signal.aborted) setResult(null);
+      },
+    );
     return () => controller.abort();
   }, [assignmentId, ids, version]);
 
@@ -312,13 +320,15 @@ export function AssignmentEvaluations({
     if (!openId) return;
     const controller = new AbortController();
     getEvaluation(openId, controller.signal)
-      .then((evaluation) => setLoadedOpen({ id: openId, evaluation, error: null }))
+      .then((evaluation) => {
+        if (!controller.signal.aborted) setLoadedOpen({ id: openId, evaluation, error: null });
+      })
       .catch((e) => {
         if (!controller.signal.aborted)
           setLoadedOpen({ id: openId, evaluation: null, error: evaluationError(e) });
       });
     return () => controller.abort();
-  }, [openId]);
+  }, [openId, version]);
   const current = loadedOpen?.id === openId ? loadedOpen : null;
   const opened = current?.evaluation ?? null;
   const openError = current?.error ?? null;

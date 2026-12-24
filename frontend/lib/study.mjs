@@ -101,7 +101,7 @@ const ERROR_HINTS = {
   missing_credentials: AI_PROBLEMS.missing_credentials,
   auth_failed: "The AI provider rejected the configured credentials.",
   rate_limited: "The AI provider is rate limiting requests. Wait a moment and try again.",
-  timeout: "The request took too long. Try again.",
+  timeout: "The request took too long. Check saved history before trying again.",
   unavailable:
     "The AI provider could not be reached. Check your internet connection, then try again.",
   refusal: "The AI provider declined this request.",

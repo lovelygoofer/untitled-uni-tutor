@@ -46,7 +46,8 @@ export function useDeadlineClock() {
 }
 
 export function deadlineTone(a: Assignment, now: number): string {
-  if (!a.personal_deadline || ["completed", "skipped"].includes(a.completion_status)) return "text-stone-500";
+  if (!a.personal_deadline || ["completed", "skipped"].includes(a.completion_status))
+    return "text-stone-500";
   const ms = new Date(a.personal_deadline).getTime() - now;
   if (ms < 0) return "text-red-700 font-medium";
   if (ms < 3 * 24 * 3600 * 1000) return "text-amber-800 font-medium";

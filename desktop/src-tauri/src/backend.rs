@@ -75,16 +75,23 @@ pub fn retry_backend(app: AppHandle) {
     }
 }
 
+/// The app's own bundled pages: `tauri://localhost` (Linux, macOS) or
+/// `http(s)://tauri.localhost` (Windows). Known before any page has loaded.
+fn is_app_page(url: &Url) -> bool {
+    match url.scheme() {
+        "tauri" => url.host_str() == Some("localhost"),
+        "http" | "https" => url.host_str() == Some("tauri.localhost"),
+        _ => false,
+    }
+}
+
 /// Keep the window on the startup page and the local app; open other web links in
 /// the user's browser instead of inside the app window.
 pub fn allow_navigation(app: &AppHandle, url: &Url) -> bool {
-    let backend = app.state::<Backend>();
-    let startup = backend.startup_url.lock().unwrap().clone();
-    if let Some(startup) = startup {
-        if url.scheme() == startup.scheme() && url.host_str() == startup.host_str() {
-            return true;
-        }
+    if is_app_page(url) {
+        return true;
     }
+    let backend = app.state::<Backend>();
     if let Some(origin) = backend.origin() {
         if url.scheme() == "http"
             && url.host_str() == Some("127.0.0.1")

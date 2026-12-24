@@ -10,6 +10,8 @@ const page = await browser.newPage();
 const errors = [];
 page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
 page.on("pageerror", (e) => errors.push(String(e)));
+const failed = [];
+page.on("response", (r) => r.status() >= 400 && failed.push(`${r.status()} ${r.url()}`));
 try {
   await page.goto(`${base}/courses`, { waitUntil: "networkidle" });
   await page.getByRole("link", { name: /Synthetic Desktop Course/ }).first().click();
@@ -21,6 +23,7 @@ try {
   await page.getByRole("checkbox", { name: "Mark Desktop Persistence Check done", checked: true }).waitFor();
   await page.reload({ waitUntil: "networkidle" });
   assert.equal(await box.isChecked(), true, "the change is kept after a reload");
+  assert.deepEqual(failed, [], "every request succeeds");
   assert.deepEqual(errors, []);
   console.log("ui check PASS");
 } finally {

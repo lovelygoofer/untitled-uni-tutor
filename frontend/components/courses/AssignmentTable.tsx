@@ -22,7 +22,12 @@ import {
   replaceRecord,
   submittedAssignment,
 } from "@/lib/coursework.mjs";
-import { canDelete, createMutationGate, confirmDelete, deadlineState } from "@/lib/assignments.mjs";
+import {
+  canDelete,
+  createMutationGate,
+  confirmDelete,
+  deadlineState,
+} from "@/lib/assignments.mjs";
 
 const STATUS_LABELS: Record<CompletionStatus, string> = {
   not_started: "Not started",
@@ -34,7 +39,7 @@ const STATUS_LABELS: Record<CompletionStatus, string> = {
 export function useDeadlineClock() {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
     return () => window.clearInterval(timer);
   }, []);
   return now;

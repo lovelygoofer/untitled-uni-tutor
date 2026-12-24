@@ -3,7 +3,11 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
-import { deadlineTime, deadlineState as classifyDeadline, displayDeadline } from "@/lib/assignments.mjs";
+import {
+  deadlineTime,
+  deadlineState as classifyDeadline,
+  displayDeadline,
+} from "@/lib/assignments.mjs";
 import { deadlineTone, useDeadlineClock } from "@/components/courses/AssignmentTable";
 import { Button } from "@/components/ui/Button";
 import { dashboardState, deadlineHref } from "@/lib/dashboard.mjs";

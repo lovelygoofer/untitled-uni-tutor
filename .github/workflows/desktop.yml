@@ -64,7 +64,9 @@ jobs:
       - name: Packaged backend self-check (frozen worker processes)
         run: desktop/src-tauri/backend-dist/uut-backend.exe --self-check
       - name: Scan the bundle and frontend export for secrets
-        run: python desktop/scripts/scan_secrets.py desktop/src-tauri/backend-dist frontend/out
+        run: |
+          find frontend/out -name "__next*" | sort | head -40
+          python desktop/scripts/scan_secrets.py desktop/src-tauri/backend-dist frontend/out
       - name: Build upgrade installer 0.1.1
         run: |
           mkdir -p installers/old installers/new

@@ -202,7 +202,9 @@ def configure_environment(layout: DataLayout, port: int, frontend_dir: Path | No
 def check_paths_inside(settings: Any, layout: DataLayout) -> None:
     """Refuse to start if any data path left the data folder (e.g. a stray override)."""
     root = layout.root.resolve()
-    database = Path(settings.resolved_database_url.removeprefix("sqlite:///"))
+    from sqlalchemy.engine import make_url
+
+    database = Path(make_url(settings.resolved_database_url).database or "")
     for path in (
         database,
         settings.resolved_storage_dir,

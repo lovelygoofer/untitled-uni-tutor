@@ -69,6 +69,13 @@ def main() -> None:
             shutil.rmtree(STAGE)
         shutil.copytree(WORK / "dist" / "uut-backend", STAGE)
 
+    # Installers from earlier builds (or a restored CI cache) must not be mistaken for
+    # this one: start with an empty bundle folder.
+    bundle = TAURI / "target" / "release" / "bundle"
+    if bundle.exists():
+        assert bundle.resolve().is_relative_to(TAURI.resolve())
+        shutil.rmtree(bundle)
+
     command = ["npx", "tauri", "build"]
     if args.no_bundle:
         command.append("--no-bundle")

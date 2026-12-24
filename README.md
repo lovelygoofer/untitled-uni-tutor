@@ -1,6 +1,6 @@
 # Untitled Uni Tutor
 
-**A personal, local-first university learning workspace.**
+**Version 1.0** · **A personal, local-first university learning workspace.**
 
 Untitled Uni Tutor turns individual university courses into a structured, self-paced study environment. Import a course, organize its syllabus and learning materials, manage assignments and deadlines, submit your work, and use optional AI tools to help you understand material and review your progress.
 

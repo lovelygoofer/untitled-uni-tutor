@@ -1,15 +1,95 @@
-# Licensing Notice
+# PolyForm Noncommercial License 1.0.0
 
-> **This is not the software license for Untitled Uni Tutor.**
+**Application:** Untitled Uni Tutor  
+**Required Notice:** Copyright 2026 lovelygoofer (https://github.com/lovelygoofer/untitled-uni-tutor)
 
-This document summarizes licensing and reuse considerations for **third-party educational content from MIT OpenCourseWare (OCW)** that the application may help users discover or import.
+The original application source code in this repository is licensed under the PolyForm Noncommercial License 1.0.0, reproduced below and available at:
 
-For the full guidance, including attribution, resource-level license checks, restricted materials, and importer handling rules, see:
+https://polyformproject.org/licenses/noncommercial/1.0.0
 
-- [MIT OCW Content Licensing and Importer Guidance](docs/OCW-LICENSING.md)
+This is a non-commercial source-available license, not an OSI-approved open-source license. It permits use, modification and redistribution only for permitted noncommercial purposes under its terms. Commercial use is not permitted without separate written permission from the copyright holder.
 
-The source code of Untitled Uni Tutor does not receive a license from this notice. A separate software license for this repository has **not yet been selected**. Until one is chosen and added explicitly, do not interpret this file as granting permission to use, modify, or redistribute the application's source code.
+This license applies to the original Untitled Uni Tutor application code. It does **not** relicense, replace or grant rights to:
 
-MIT OCW materials are third-party content and are governed by their own applicable terms and licenses. A course page's presence on MIT OCW does not automatically mean every linked resource is covered by the standard OCW license. Check the individual resource's license and attribution information before downloading, processing, or redistributing it.
+- MIT OpenCourseWare materials or any other course content imported by users;
+- third-party images, documents, videos, datasets or other resources;
+- third-party libraries, frameworks, fonts, icons or other dependencies, which remain under their own licenses;
+- trademarks, names or logos belonging to MIT or any other organization.
 
-This notice is informational and is not legal advice.
+Imported MIT OCW resources are subject to their individual rights notices. MIT OCW's standard license is generally CC BY-NC-SA 4.0, but some resources are restricted, used with permission, or governed by other terms. See [docs/OCW-LICENSING.md](docs/OCW-LICENSING.md).
+
+## Official license text
+
+PolyForm Noncommercial License 1.0.0
+
+### Acceptance
+
+In order to get any license under these terms, you must agree to them as both strict obligations and conditions to all your licenses.
+
+### Copyright License
+
+The licensor grants you a copyright license for the software to do everything you might do with the software that would otherwise infringe the licensor's copyright in it for any permitted purpose. However, you may only distribute the software according to Distribution License and make changes or new works based on the software according to Changes and New Works License.
+
+### Distribution License
+
+The licensor grants you an additional copyright license to distribute copies of the software. Your license to distribute covers distributing the software with changes and new works permitted by Changes and New Works License.
+
+### Notices
+
+You must ensure that anyone who gets a copy of any part of the software from you also gets a copy of these terms or the URL for them above, as well as copies of any plain-text lines beginning with `Required Notice:` that the licensor provided with the software. For example:
+
+> Required Notice: Copyright Yoyodyne, Inc. (http://example.com)
+
+### Changes and New Works License
+
+The licensor grants you an additional copyright license to make changes and new works based on the software for any permitted purpose.
+
+### Patent License
+
+The licensor grants you a patent license for the software that covers patent claims the licensor can license, or becomes able to license, that you would infringe by using the software.
+
+### Noncommercial Purposes
+
+Any noncommercial purpose is a permitted purpose.
+
+### Personal Uses
+
+Personal use for research, experiment, and testing for the benefit of public knowledge, personal study, private entertainment, hobby projects, amateur pursuits, or religious observance, without any anticipated commercial application, is use for a permitted purpose.
+
+### Noncommercial Organizations
+
+Use by any charitable organization, educational institution, public research organization, public safety or health organization, environmental protection organization, or government institution is use for a permitted purpose regardless of the source of funding or obligations resulting from the funding.
+
+### Fair Use
+
+You may have "fair use" rights for the software under the law. These terms do not limit them.
+
+### No Other Rights
+
+These terms do not allow you to sublicense or transfer any of your licenses to anyone else, or prevent the licensor from granting any licenses to anyone else. These terms do not imply any other licenses.
+
+### Patent Defense
+
+If you make any written claim that the software infringes or contributes to infringement of any patent, your patent license for the software granted under these terms ends immediately. If your company makes such a claim, your patent license ends immediately for work on behalf of your company.
+
+### Violations
+
+The first time you are notified in writing that you have violated any of these terms, or done anything with the software not covered by your licenses, your licenses can nonetheless continue if you come into full compliance with these terms, and take practical steps to correct past violations, within 32 days of receiving notice. Otherwise, all your licenses end immediately.
+
+### No Liability
+
+As far as the law allows, the software comes as is, without any warranty or condition, and the licensor will not be liable to you for any damages arising out of these terms or the use or nature of the software, under any kind of legal claim.
+
+### Definitions
+
+The licensor is the individual or entity offering these terms, and the software is the software the licensor makes available under these terms.
+
+You refers to the individual or entity agreeing to these terms.
+
+Your company is any legal entity, sole proprietorship, or other kind of organization that you work for, plus all organizations that have control over, are under the control of, or are under common control with that organization. Control means ownership of substantially all the assets of an entity, or the power to direct its management and policies by vote, contract, or otherwise. Control can be direct or indirect.
+
+Your licenses are all the licenses granted to you for the software under these terms.
+
+Use means anything you do with the software requiring one of your licenses.
+
+© PolyForm Project Inc.

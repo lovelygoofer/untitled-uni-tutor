@@ -130,7 +130,7 @@ export function StudyOverview() {
           <p role="status">Loading progress…</p>
         ) : progressState === "ready" ? (
           <dl className="grid grid-cols-2 gap-3 text-sm">
-            <dt className="text-stone-500">Syllabus sections done</dt>
+            <dt className="text-stone-500">Course pages done</dt>
             <dd>
               {totals.sectionsDone} of {totals.sections}
             </dd>

@@ -46,6 +46,7 @@ class ParsedPage:
     parent_uid: str | None = None
     description: str | None = None
     body_text: str | None = None
+    blocks: list[dict[str, Any]] | None = None  # structured text, see html_to_blocks
     ocw_type: str | None = None
     item_type: str = "section"
     sequence_number: int | None = None

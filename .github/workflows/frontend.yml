@@ -37,3 +37,11 @@ jobs:
           node browser/study.mjs
           node browser/evaluations.mjs
           node browser/offline.mjs
+      # Hydration mismatches are reported only by development React (#82).
+      - run: |
+          npx next dev --port 3001 > /tmp/tutor-dev.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:3001 >/dev/null; then break; fi
+            sleep 1
+          done
+          node browser/hydration.mjs

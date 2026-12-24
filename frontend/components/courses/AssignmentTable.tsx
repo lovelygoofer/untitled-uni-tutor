@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 
 import { SubmissionPanel } from "@/components/courses/SubmissionPanel";
 import { ResourceAccess } from "@/components/courses/ResourceAccess";
@@ -22,12 +22,7 @@ import {
   replaceRecord,
   submittedAssignment,
 } from "@/lib/coursework.mjs";
-import {
-  canDelete,
-  createMutationGate,
-  confirmDelete,
-  deadlineState,
-} from "@/lib/assignments.mjs";
+import { canDelete, createMutationGate, confirmDelete, deadlineState } from "@/lib/assignments.mjs";
 
 const STATUS_LABELS: Record<CompletionStatus, string> = {
   not_started: "Not started",
@@ -36,21 +31,12 @@ const STATUS_LABELS: Record<CompletionStatus, string> = {
   skipped: "Skipped",
 };
 
-export function useDeadlineClock() {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
-    return () => window.clearInterval(timer);
-  }, []);
-  return now;
-}
-
 export function deadlineTone(a: Assignment, now: number): string {
-  if (!a.personal_deadline || ["completed", "skipped"].includes(a.completion_status))
-    return "text-stone-500";
-  const ms = new Date(a.personal_deadline).getTime() - now;
-  if (ms < 0) return "text-red-700 font-medium";
-  if (ms < 3 * 24 * 3600 * 1000) return "text-amber-800 font-medium";
+  const state = deadlineState(a, now);
+  if (state === "Overdue") return "text-red-700 font-medium";
+  if (state !== "Upcoming") return "text-stone-500";
+  if (deadlineState(a, now + 3 * 24 * 3600 * 1000) === "Overdue")
+    return "text-amber-800 font-medium";
   return "text-stone-700";
 }
 
@@ -61,12 +47,14 @@ function ResourceLink({ resource, label }: { resource?: Resource; label: string 
 
 function Row({
   assignment,
+  now,
   resources,
   showCourse,
   onChange,
   onDelete,
 }: {
   assignment: Assignment;
+  now: number;
   resources: Map<string, Resource>;
   showCourse: boolean;
   onChange: (a: Assignment) => void;
@@ -76,7 +64,6 @@ function Row({
   const [showSolution, setShowSolution] = useState(false);
   const [showSubmit, setShowSubmit] = useState(false);
   const a = assignment;
-  const now = useDeadlineClock();
   const gate = useMemo(() => createMutationGate(), []);
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
@@ -284,11 +271,14 @@ function Row({
 
 export function AssignmentTable({
   assignments,
+  now,
   resources = [],
   showCourse = false,
   onChange,
 }: {
   assignments: Assignment[];
+  /** From useDeadlineClock in the view that loads the assignments. */
+  now: number;
   resources?: Resource[];
   showCourse?: boolean;
   onChange: (update: (previous: Assignment[]) => Assignment[]) => void;
@@ -300,6 +290,7 @@ export function AssignmentTable({
         <Row
           key={a.id}
           assignment={a}
+          now={now}
           resources={byId}
           showCourse={showCourse}
           onChange={(updated) => onChange(replaceRecord(updated))}

@@ -1,0 +1,253 @@
+// Browser regression for personal deadlines (#47). Deadlines are entered and shown in
+// UTC on every page, whatever the browser's time zone, and their labels follow the
+// clock while a page stays open. The backend is a deterministic, stateful fixture and
+// the browser clock is fixed, so nothing depends on when or where this runs.
+import assert from "node:assert/strict";
+import { chromium } from "playwright";
+
+const APP = process.env.APP_URL ?? "http://localhost:3000";
+const NOW = "2026-12-24T12:00:00Z";
+// [browser zone, UTC offset at NOW, local times this zone skips or repeats]
+const zones = [
+  ["UTC", 0, ["2027-03-14T02:30"]],
+  ["America/New_York", 300, ["2027-03-14T02:30", "2027-11-07T01:30"]],
+  ["Asia/Kolkata", -330, ["2027-01-01T00:15"]],
+  ["Pacific/Auckland", -780, ["2027-09-26T02:30", "2027-04-04T02:30"]],
+];
+
+const row = (id, title, personal_deadline, completion_status = "not_started") => ({
+  id,
+  course_id: "c",
+  syllabus_item_id: null,
+  title,
+  kind: "problem_set",
+  instructions: null,
+  sequence_number: 1,
+  original_deadline: null,
+  personal_deadline,
+  problem_resource_id: null,
+  solution_resource_id: null,
+  pairing_source: null,
+  needs_review: false,
+  completion_status,
+  completed_at: null,
+  source: "user",
+});
+
+const browser = await chromium.launch();
+
+async function open(timezoneId) {
+  const context = await browser.newContext({ timezoneId });
+  await context.clock.install({ time: new Date(NOW) });
+  const page = await context.newPage();
+  const state = {
+    rows: [
+      row("later", "Later work", "2026-12-24T20:00:00+00:00"),
+      // 18:00Z: before "Later work" as an instant, after it as text.
+      row("sooner", "Sooner work", "2026-12-25T01:00:00+07:00"),
+      row("soon", "Due soon", "2026-12-24T12:01:00+00:00"),
+      row("past", "Past work", "2026-12-20T04:45:00+00:00"),
+      row("none", "No date", null),
+      row("done", "Done work", "2026-12-01T00:00:00+00:00", "completed"),
+      row("skip", "Skipped work", "2026-12-01T00:00:00+00:00", "skipped"),
+    ],
+    writes: [],
+    reads: 0,
+    unexpected: [],
+  };
+  const course = () => ({
+    id: "c",
+    provider: "ocw",
+    title: "Synthetic Systems",
+    course_number: "99.123",
+    term: "Fall",
+    year: "2026",
+    level: null,
+    instructors: [],
+    description: null,
+    original_url: "https://ocw.mit.edu/courses/x/",
+    attribution_text: null,
+    last_import: null,
+    progress: {
+      syllabus_total: 0,
+      syllabus_completed: 0,
+      assignments_total: state.rows.length,
+      assignments_completed: 1,
+      resources_total: 0,
+      resources_downloaded: 0,
+    },
+    syllabus: [],
+    assignments: state.rows,
+  });
+  await page.route("http://localhost:8000/**", async (route) => {
+    const request = route.request();
+    const method = request.method();
+    const path = new URL(request.url()).pathname;
+    const headers = {
+      "access-control-allow-origin": "*",
+      "access-control-allow-methods": "GET, POST, PATCH, OPTIONS",
+      "access-control-allow-headers": "*",
+    };
+    if (method === "OPTIONS") return route.fulfill({ status: 204, headers });
+    let json = null;
+    const target = state.rows.find((r) => path === "/api/assignments/" + r.id);
+    if (method === "PATCH" && target) {
+      const { clear_deadline, ...body } = request.postDataJSON();
+      state.writes.push(request.postDataJSON());
+      Object.assign(target, body, clear_deadline ? { personal_deadline: null } : {});
+      json = target;
+    } else if (method === "POST" && path === "/api/courses/c/assignments") {
+      const body = request.postDataJSON();
+      state.writes.push(body);
+      json = row("new", body.title, body.personal_deadline ?? null);
+      state.rows = [...state.rows, json];
+    } else if (method === "GET") {
+      if (path === "/api/assignments") state.reads += 1;
+      json = {
+        "/api/health": {
+          status: "ok",
+          app: { name: "Tutor", version: "t", environment: "t" },
+          database: { status: "ok" },
+          checked_at: NOW,
+        },
+        "/api/ai/status": { ready: false, allow_external: false, tasks: {} },
+        "/api/courses": { courses: [course()] },
+        "/api/imports": { imports: [] },
+        "/api/assignments": { assignments: state.rows },
+        "/api/courses/c": course(),
+        "/api/courses/c/resources": { resources: [] },
+      }[path];
+    }
+    if (!json) {
+      state.unexpected.push(method + " " + path);
+      return route.fulfill({ status: 404, headers, json: { error: { code: "x" } } });
+    }
+    return route.fulfill({ headers, json });
+  });
+  return { context, page, state };
+}
+
+const panel = (page) => page.locator("section").filter({ hasText: "Personal deadlines" }).last();
+const compact = (text) => text.replace(/\s+/g, " ").trim();
+/** Rows of a "Personal deadlines" panel as "title | state · time". */
+async function listed(page, first) {
+  await panel(page).getByText(first, { exact: true }).waitFor();
+  return panel(page)
+    .locator("li")
+    .evaluateAll((items) =>
+      items.map(
+        (li) =>
+          (li.querySelector("a") ?? li.firstElementChild).textContent.trim() +
+          " | " +
+          li.lastElementChild.textContent.replace(/\s+/g, " ").trim(),
+      ),
+    );
+}
+
+try {
+  for (const [zone, offset, times] of zones) {
+    const { context, page: p, state } = await open(zone);
+    const scheduled = (soon) => [
+      "Past work | Overdue · 2026-12-20T04:45:00.000Z",
+      `Due soon | ${soon} · 2026-12-24T12:01:00.000Z`,
+      "Sooner work | Upcoming · 2026-12-24T18:00:00.000Z",
+      "Later work | Upcoming · 2026-12-24T20:00:00.000Z",
+    ];
+
+    // ---- dashboard: overdue first, then by instant; closed and undated work left out
+    await p.goto(APP + "/");
+    assert.equal(await p.evaluate(() => new Date().getTimezoneOffset()), offset, zone);
+    assert.deepEqual(await listed(p, "Past work"), scheduled("Upcoming"), zone + " dashboard");
+
+    // ---- the label changes when the deadline passes, with no reload or request
+    const reads = state.reads;
+    await p.clock.fastForward(90_000);
+    await panel(p)
+      .getByText(/^Overdue · 2026-12-24T12:01/)
+      .waitFor();
+    assert.deepEqual(await listed(p, "Past work"), scheduled("Overdue"), zone + " after a while");
+    assert.equal(state.reads, reads, "labels update without fetching");
+
+    // ---- the course overview and the board show the same state and time
+    await p.goto(APP + "/courses/c?section=overview");
+    assert.deepEqual(await listed(p, "Past work"), scheduled("Overdue"), zone + " overview");
+    await p.goto(APP + "/assignments");
+    const card = (title) =>
+      p.locator("li").filter({ has: p.getByRole("heading", { name: title, exact: true }) });
+    await card("Past work").waitFor();
+    for (const entry of scheduled("Overdue")) {
+      const [title, rest] = entry.split(" | ");
+      const [label, time] = rest.split(" · ");
+      const text = compact(await card(title).innerText());
+      assert.ok(text.includes(`Personal deadline: ${time} · ${label}`), zone + " board " + title);
+    }
+    assert.match(compact(await card("Done work").innerText()), /000Z · Closed/);
+    assert.match(compact(await card("Skipped work").innerText()), /000Z · Closed/);
+    assert.match(compact(await card("No date").innerText()), /Not set · Unscheduled/);
+
+    // ---- an open board follows the clock too
+    await p.clock.fastForward("08:00:00");
+    await card("Later work")
+      .getByText(/20:00:00\.000Z · Overdue/)
+      .waitFor();
+
+    // ---- editing in the course workspace: the typed time is UTC, never shifted
+    await p.goto(APP + "/courses/c?section=assignments");
+    const item = p.locator("li").filter({ hasText: "No date" }).last();
+    for (const time of times) {
+      await item.locator('input[type="datetime-local"]').fill(time);
+      await item.getByRole("button", { name: "Save / retry" }).click();
+      await item.getByText(`Saved: ${time} (UTC)`).waitFor();
+      assert.equal(await item.locator('input[type="datetime-local"]').inputValue(), time);
+      assert.deepEqual(state.writes.at(-1), { personal_deadline: time + ":00.000Z" }, zone);
+    }
+    await item.getByText("Upcoming", { exact: true }).waitFor();
+    const last = times.at(-1);
+    await p.goto(APP + "/");
+    assert.ok(
+      (await listed(p, "Past work")).includes(`No date | Upcoming · ${last}:00.000Z`),
+      zone + " dashboard shows the edit",
+    );
+
+    // ---- the board edits the same value, and clearing removes it everywhere
+    await p.goto(APP + "/assignments");
+    const field = card("No date").getByLabel("Personal deadline (UTC; blank clears)");
+    assert.equal(await field.inputValue(), last);
+    await field.fill("");
+    await card("No date").getByRole("button", { name: "Save changes" }).click();
+    await card("No date")
+      .getByText(/Not set · Unscheduled/)
+      .waitFor();
+    assert.equal(state.writes.at(-1).clear_deadline, true);
+    await p.goto(APP + "/courses/c?section=assignments");
+    await item.getByText("Saved: Not set (UTC)").waitFor();
+    // Clearing from the workspace works as well.
+    const past = p.locator("li").filter({ hasText: "Past work" }).last();
+    await past.locator('input[type="datetime-local"]').fill("");
+    await past.getByRole("button", { name: "Save / retry" }).click();
+    await past.getByText("Saved: Not set (UTC)").waitFor();
+    assert.deepEqual(state.writes.at(-1), { clear_deadline: true });
+
+    // ---- a new assignment's deadline is UTC as well
+    await p.getByLabel("New assignment").fill("New work");
+    await p.getByLabel("Deadline (UTC)", { exact: true }).fill(times[0]);
+    await p.getByRole("button", { name: "Add", exact: true }).click();
+    await p.locator("li").filter({ hasText: "New work" }).last().waitFor();
+    assert.deepEqual(
+      state.writes.at(-1),
+      { title: "New work", personal_deadline: times[0] + ":00.000Z" },
+      zone + " create",
+    );
+    await p.goto(APP + "/");
+    const final = await listed(p, "New work");
+    assert.ok(final.includes(`New work | Upcoming · ${times[0]}:00.000Z`));
+    assert.ok(!final.some((r) => /No date|Past work/.test(r)), "cleared deadlines are gone");
+
+    assert.deepEqual(state.unexpected, []);
+    await context.close();
+    console.log("deadlines", zone, "PASS");
+  }
+  console.log("deadlines PASS");
+} finally {
+  await browser.close();
+}

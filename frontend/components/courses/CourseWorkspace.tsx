@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
-import { AssignmentTable } from "@/components/courses/AssignmentTable";
+import { useDeadlineClock } from "@/components/assignments/useDeadlineClock";
+import { AssignmentTable, deadlineTone } from "@/components/courses/AssignmentTable";
 import { RunStatusPill } from "@/components/courses/ImportWizard";
 import { ResourceAccess } from "@/components/courses/ResourceAccess";
 import { CourseQuestions } from "@/components/study/CourseQuestions";
@@ -27,7 +28,13 @@ import {
   type SyllabusItem,
 } from "@/lib/api/courses";
 import { getAiStatus, type AiStatus } from "@/lib/api/study";
-import { createMutationGate } from "@/lib/assignments.mjs";
+import {
+  createDeadline,
+  createMutationGate,
+  deadlineState,
+  displayDeadline,
+  scheduledAssignments,
+} from "@/lib/assignments.mjs";
 import { updateCoursework, replaceRecord } from "@/lib/coursework.mjs";
 import { deadlineTarget } from "@/lib/dashboard.mjs";
 import { aiTaskNotice } from "@/lib/study.mjs";
@@ -278,7 +285,7 @@ function NewAssignmentForm({
       await gate.run(async () => {
         const created = await createAssignment(courseId, {
           title,
-          personal_deadline: deadline ? new Date(deadline).toISOString() : undefined,
+          ...createDeadline(deadline),
         });
         setTitle("");
         setDeadline("");
@@ -309,7 +316,7 @@ function NewAssignmentForm({
         />
       </label>
       <label className="text-xs text-stone-600">
-        <span className="block">Deadline</span>
+        <span className="block">Deadline (UTC)</span>
         <input
           type="datetime-local"
           disabled={pending}
@@ -344,6 +351,7 @@ export function CourseWorkspace({
   const [busy, setBusy] = useState(false);
   const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
   const online = useOnline();
+  const now = useDeadlineClock();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -473,10 +481,7 @@ export function CourseWorkspace({
     assignments: `${p.assignments_completed}/${p.assignments_total}`,
     resources: `${p.resources_downloaded} saved`,
   };
-  const upcoming = course.assignments
-    .filter((a) => a.personal_deadline && !["completed", "skipped"].includes(a.completion_status))
-    .sort((a, b) => (a.personal_deadline ?? "").localeCompare(b.personal_deadline ?? ""))
-    .slice(0, 5);
+  const scheduled = scheduledAssignments(course.assignments, now).slice(0, 5);
 
   return (
     <StudyContext.Provider value={study}>
@@ -566,14 +571,14 @@ export function CourseWorkspace({
                   <dd>{p.resources_downloaded}</dd>
                 </dl>
               </Panel>
-              <Panel title="Upcoming deadlines" icon="calendar">
-                {upcoming.length ? (
+              <Panel title="Personal deadlines" icon="calendar">
+                {scheduled.length ? (
                   <ul className="divide-y divide-stone-100 text-sm">
-                    {upcoming.map((a) => (
+                    {scheduled.map((a) => (
                       <li key={a.id} className="flex justify-between gap-3 py-1.5">
                         <span>{a.title}</span>
-                        <span className="text-xs text-stone-500">
-                          {new Date(a.personal_deadline as string).toLocaleString()}
+                        <span className={`text-xs ${deadlineTone(a, now)}`}>
+                          {deadlineState(a, now)} · {displayDeadline(a.personal_deadline)}
                         </span>
                       </li>
                     ))}
@@ -646,6 +651,7 @@ export function CourseWorkspace({
               ) : null}
               {course.assignments.length ? (
                 <AssignmentTable
+                  now={now}
                   assignments={
                     assignmentId
                       ? [...course.assignments].sort(

@@ -185,3 +185,4 @@ Specific default models remain open; they live in configuration, not code.
 - Specific default AI models (configured, not coded; D-016).
 - Detailed CSV schemas and JSON backup format (D-008); local backup/restore is prioritized (D-020, C5).
 - Runtime for code execution, after the feasibility spike (D-018, X2).
+- Zone for personal deadlines in the UI (#47): PR #87 uses UTC on every page, the alternative #47 allows and what the assignment board already did. The browser's local zone with explicit handling of skipped and repeated hours remains possible; the backend supports it (`personal_deadline_local`).

@@ -1,0 +1,4 @@
+/target/
+/gen/schemas
+# The PyInstaller backend staged by desktop/scripts/build.py; never committed.
+/backend-dist/

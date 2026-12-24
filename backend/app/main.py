@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.concurrency import run_in_threadpool
 
+from app.api.frontend import build_frontend_router
 from app.api.landing import router as landing_router
 from app.api.router import api_router
 from app.core.config import APP_NAME, APP_VERSION, Settings, get_settings
@@ -61,7 +62,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(LocalSecurityMiddleware, settings=settings)
     register_exception_handlers(app)
     app.include_router(api_router)
-    app.include_router(landing_router)
+    if settings.frontend_dir is not None:
+        # Desktop app (#54): the exported frontend on the API's own origin.
+        app.include_router(build_frontend_router(settings.frontend_dir))
+    else:
+        app.include_router(landing_router)
     return app
 
 

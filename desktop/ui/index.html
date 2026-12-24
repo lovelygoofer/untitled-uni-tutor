@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Untitled Uni Tutor</title>
+    <link rel="stylesheet" href="startup.css" />
+    <script src="startup.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <h1>Untitled Uni Tutor</h1>
+      <p id="message" role="status" aria-live="polite">
+        Starting Untitled Uni Tutor…
+      </p>
+      <section id="failure" hidden>
+        <p>
+          Your courses and work are kept on this computer and have not been
+          deleted.
+        </p>
+        <dl>
+          <dt>Your data folder</dt>
+          <dd id="data-dir"></dd>
+          <dt>Log file</dt>
+          <dd id="log-file"></dd>
+        </dl>
+        <button id="retry" type="button">Try again</button>
+      </section>
+    </main>
+  </body>
+</html>

@@ -26,3 +26,4 @@ export function resourceAccess(
 export function assignmentWorkspaceHref(courseId: string, assignmentId: string): string | null;
 export function workspaceSection(section: string | null, assignmentId: string | null): string;
 export function resourceCategory(resource: import("./api/courses").Resource): string;
+export function courseIdFromPath(pathname: string | null | undefined): string | null;

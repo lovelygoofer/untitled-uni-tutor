@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { deadlineTime, deadlineState as classifyDeadline, displayDeadline } from "@/lib/assignments.mjs";
 import { deadlineTone } from "@/components/courses/AssignmentTable";
 import { Button } from "@/components/ui/Button";
 import { dashboardState, deadlineHref } from "@/lib/dashboard.mjs";
@@ -47,8 +48,8 @@ export function StudyOverview() {
   }, [assignmentVersion]);
 
   const upcoming = (assignments ?? [])
-    .filter((a) => a.personal_deadline && !["completed", "skipped"].includes(a.completion_status))
-    .sort((a, b) => (a.personal_deadline ?? "").localeCompare(b.personal_deadline ?? ""))
+    .filter((a) => ["Overdue", "Upcoming"].includes(classifyDeadline(a, Date.now())))
+    .sort((a, b) => (deadlineTime(a.personal_deadline) ?? 0) - (deadlineTime(b.personal_deadline) ?? 0))
     .slice(0, 8);
   const totals = (courses ?? []).reduce(
     (t, c) => ({
@@ -64,7 +65,7 @@ export function StudyOverview() {
   const progressState = dashboardState(courses, courseError);
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      <Panel title="Upcoming deadlines" icon="calendar">
+      <Panel title="Personal deadlines" icon="calendar">
         {deadlineState === "error" ? (
           <div role="alert">
             <p>{assignmentError}</p>
@@ -100,7 +101,7 @@ export function StudyOverview() {
                   ) : null}
                 </span>
                 <span className={`text-xs ${deadlineTone(a)}`}>
-                  {new Date(a.personal_deadline as string).toLocaleString()}
+                  {classifyDeadline(a, Date.now())} · {displayDeadline(a.personal_deadline)}
                 </span>
               </li>
             ))}

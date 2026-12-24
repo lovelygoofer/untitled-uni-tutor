@@ -72,7 +72,7 @@ test("failed deadline save keeps the local draft separate from the saved date un
     value: "2026-11-10T15:45",
     dirty: true,
   });
-  const expected = new Date(draft).toISOString();
+  const expected = new Date(draft + "Z").toISOString();
   const response = { personal_deadline: expected, id: "a" };
   const result = await gate.run(() =>
     saveDeadline(
@@ -228,4 +228,13 @@ test("assignment progress still counts every assignment", () => {
     assignments_total: 1,
     assignments_completed: 1,
   });
+});
+
+
+test("workspace deadline uses UTC across offsets and daylight saving transitions", async () => {
+  assert.equal(deadlineEdit("2027-01-01T23:45:00-05:00", null).value, "2027-01-02T04:45");
+  await saveDeadline("2027-03-14T02:30", async (body) => {
+    assert.deepEqual(body, { personal_deadline: "2027-03-14T02:30:00.000Z" });
+    return body;
+  }, () => {});
 });

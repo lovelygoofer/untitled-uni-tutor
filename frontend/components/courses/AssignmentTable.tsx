@@ -22,7 +22,7 @@ import {
   replaceRecord,
   submittedAssignment,
 } from "@/lib/coursework.mjs";
-import { canDelete, createMutationGate, confirmDelete } from "@/lib/assignments.mjs";
+import { canDelete, createMutationGate, confirmDelete, deadlineState } from "@/lib/assignments.mjs";
 
 const STATUS_LABELS: Record<CompletionStatus, string> = {
   not_started: "Not started",
@@ -32,7 +32,7 @@ const STATUS_LABELS: Record<CompletionStatus, string> = {
 };
 
 export function deadlineTone(a: Assignment): string {
-  if (!a.personal_deadline || a.completion_status === "completed") return "text-stone-500";
+  if (!a.personal_deadline || ["completed", "skipped"].includes(a.completion_status)) return "text-stone-500";
   const ms = new Date(a.personal_deadline).getTime() - Date.now();
   if (ms < 0) return "text-red-700 font-medium";
   if (ms < 3 * 24 * 3600 * 1000) return "text-amber-800 font-medium";
@@ -181,7 +181,7 @@ function Row({
           ) : null}
         </div>
         <label className="text-xs text-stone-600">
-          <span className="block">My deadline</span>
+          <span className="block">My deadline (UTC)</span>
           <input
             type="datetime-local"
             className={`max-w-full rounded border border-stone-300 px-2 py-1 text-xs ${deadlineTone(a)}`}
@@ -189,7 +189,8 @@ function Row({
             disabled={busy || submissionBusy}
             onChange={(e) => setDraft(e.target.value)}
           />
-          <span className="block">Saved: {edit.persisted || "Not set"} (local time)</span>
+          <span className="block">Saved: {edit.persisted || "Not set"} (UTC)</span>
+          <span className="block">{deadlineState(a, Date.now())}</span>
           {edit.dirty ? (
             <span className="block">
               Unsaved draft

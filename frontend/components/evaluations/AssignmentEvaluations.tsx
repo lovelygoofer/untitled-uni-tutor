@@ -321,8 +321,7 @@ export function AssignmentEvaluations({
     const controller = new AbortController();
     getEvaluation(openId, controller.signal)
       .then((evaluation) => {
-        if (!controller.signal.aborted)
-          setLoadedOpen({ id: openId, evaluation, error: null });
+        if (!controller.signal.aborted) setLoadedOpen({ id: openId, evaluation, error: null });
       })
       .catch((e) => {
         if (!controller.signal.aborted)

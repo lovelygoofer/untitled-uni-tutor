@@ -195,7 +195,6 @@ test("AI text becomes headings, lists and paragraphs, never HTML", () => {
   ]);
 });
 
-
 test("a timed-out AI request advises checking history before retrying", () => {
   const error = Object.assign(new Error("Timed out"), { code: "timeout" });
   assert.match(studyError(error).title, /Check saved history/);

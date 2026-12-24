@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.engine import make_url
 
 from app import desktop
 from app.core.config import BACKEND_DIR, Settings
@@ -76,7 +77,8 @@ class TestDataFolder:
         desktop.configure_environment(layout, 51234, None)
         settings = Settings(_env_file=layout.settings_file)
         desktop.check_paths_inside(settings, layout)
-        assert settings.resolved_database_url == f"sqlite:///{layout.database.as_posix()}"
+        database = make_url(settings.resolved_database_url).database
+        assert Path(database) == layout.database  # "C:" is encoded in the URL on Windows
         assert settings.resolved_storage_dir == layout.storage
         assert settings.bind_host == "127.0.0.1" and settings.bind_port == 51234
         assert settings.cors_origin_list == ["http://127.0.0.1:51234"]

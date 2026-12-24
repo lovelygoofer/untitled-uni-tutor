@@ -176,8 +176,42 @@ export interface Resource {
   proposal_reason?: string | null;
 }
 
+/** One block of the source syllabus, as plain text (#80). Never HTML. */
+export type SyllabusBlock =
+  | { kind: "heading"; level: number; text: string }
+  | { kind: "paragraph" | "list_item"; text: string }
+  | { kind: "table_row"; cells: string[]; header: boolean };
+
+/** The source's syllabus page, separate from the list of course pages. */
+export interface OfficialSyllabus {
+  status: "available" | "unavailable";
+  reason: string | null;
+  item_id: string | null;
+  title: string | null;
+  source_url: string | null;
+  blocks: SyllabusBlock[] | null;
+  text: string | null;
+}
+
+/** Catalogue facts about the course, shown in Overview. */
+export interface CourseSpecifications {
+  course_number: string | null;
+  extra_course_numbers: string[];
+  term: string | null;
+  year: string | null;
+  level: string | null;
+  instructors: string[];
+  departments: string[];
+  topics: string[];
+  learning_resource_types: string[];
+  license_url: string | null;
+  original_url: string | null;
+}
+
 export interface CourseWorkspace extends Course {
   syllabus: SyllabusItem[];
+  official_syllabus?: OfficialSyllabus;
+  specifications?: CourseSpecifications;
   assignments: Assignment[];
   progress: CourseProgress;
 }

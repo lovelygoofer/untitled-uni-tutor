@@ -37,3 +37,4 @@ jobs:
           node browser/study.mjs
           node browser/evaluations.mjs
           node browser/offline.mjs
+          node browser/syllabus.mjs

@@ -97,7 +97,9 @@ def string_list(value: Any) -> list[str]:
     return []
 
 
-_NAV_NOISE = re.compile(r"^\s*«?\s*Previous\s*\|\s*Next\s*»?\s*$", re.IGNORECASE)
+_NAV_NOISE = re.compile(
+    r"^\s*«?\s*\[?\s*Previous\s*\]?\s*\|\s*\[?\s*Next\s*\]?\s*»?\s*$", re.IGNORECASE
+)
 
 
 _BLOCKS = [
@@ -141,6 +143,71 @@ def html_to_text(html: str | None, *, limit: int = 20000) -> str | None:
             lines.append(line)
     text = "\n".join(lines).strip()
     return text[:limit] or None
+
+
+_SPACE_BEFORE_PUNCT = re.compile(r"\s+([,.;:!?)\]])")
+_SPACE_AFTER_OPEN = re.compile(r"([(\[])\s+")
+_STRUCTURE = ["h1", "h2", "h3", "h4", "h5", "h6", "p", "li", "tr", "pre", "blockquote", "dt", "dd"]
+
+
+def html_to_blocks(
+    html: str | None, *, limit: int = 20000, max_blocks: int = 600
+) -> list[dict[str, Any]] | None:
+    """The page's structure as plain-text blocks, in source order (#80).
+
+    Each block is ``{"kind": "heading", "level": 1-6, "text"}``, ``{"kind":
+    "paragraph" | "list_item", "text"}`` or ``{"kind": "table_row", "cells": [...],
+    "header": bool}``. Only text is kept: the untrusted HTML is never rendered or run.
+    """
+    if not html:
+        return None
+    soup = BeautifulSoup(html, "html.parser")
+    for tag in soup(["script", "style", "iframe", "object", "embed", "noscript", "template"]):
+        tag.decompose()
+    blocks: list[dict[str, Any]] = []
+    used = 0
+
+    def clean(text: str) -> str:
+        # Inline elements are joined with spaces; drop the ones before punctuation.
+        text = " ".join(text.split())
+        return _SPACE_BEFORE_PUNCT.sub(r"\1", _SPACE_AFTER_OPEN.sub(r"\1", text))
+
+    def wraps_rows(el: Any) -> bool:
+        # OCW sometimes wraps a whole table in <p>; such a wrapper is not a block.
+        return el.name != "tr" and el.find("tr") is not None
+
+    for el in soup.find_all(_STRUCTURE):
+        if wraps_rows(el):
+            continue
+        # A block inside another block (a <p> in an <li> or a cell) is part of it.
+        if any(not wraps_rows(parent) for parent in el.find_parents(_STRUCTURE)):
+            continue
+        if el.name == "tr":
+            cells = [clean(c.get_text(" ")) for c in el.find_all(["th", "td"])]
+            if not any(cells):
+                continue
+            block: dict[str, Any] = {
+                "kind": "table_row",
+                "cells": cells,
+                "header": all(c.name == "th" for c in el.find_all(["th", "td"])),
+            }
+            size = sum(len(c) for c in cells)
+        else:
+            text = clean(el.get_text(" "))
+            if not text or _NAV_NOISE.match(text):
+                continue
+            if el.name[0] == "h" and el.name[1:].isdigit():
+                block = {"kind": "heading", "level": int(el.name[1:]), "text": text}
+            elif el.name == "li":
+                block = {"kind": "list_item", "text": text}
+            else:
+                block = {"kind": "paragraph", "text": text}
+            size = len(text)
+        if used + size > limit or len(blocks) >= max_blocks:
+            break
+        used += size
+        blocks.append(block)
+    return blocks or None
 
 
 _SOLUTION_WORD = re.compile(r"\bsol(ution)?s?\b|\banswers?\b|sol\.pdf$|sol$", re.IGNORECASE)

@@ -134,6 +134,17 @@ The backend keeps three kinds of date apart. The rules live in `backend/app/serv
 
 Official dates never make work overdue: OCW courses are archived editions, and a date-only value has no time zone that decides when its day ends. Clients should display personal deadlines in the browser's time zone and name that zone. They should label each status in text, not only by colour.
 
+## Course syllabus and specifications (#80)
+
+`GET /api/courses/{id}` lists every course page in `syllabus` (with personal progress and planned dates). It also returns:
+
+- `official_syllabus`: the source's syllabus page, chosen by its path (`pages/syllabus`), then its title, then its type (top-level pages only; pages removed upstream are ignored).
+  - `status`: `available` or `unavailable`; `reason` explains an unavailable syllabus.
+  - `item_id`, `title`, `source_url` (the page, or the course when there is no page).
+  - `blocks`: the page as plain-text blocks in source order: `{kind: "heading", level, text}`, `{kind: "paragraph" | "list_item", text}` or `{kind: "table_row", cells, header}`. The source HTML is never returned. `null` for courses imported before #80 until they are refreshed; `text` then still holds the flattened text.
+  - Course metadata is never returned in place of a missing syllabus.
+- `specifications`: `course_number`, `extra_course_numbers`, `term`, `year`, `level`, `instructors`, `departments`, `topics` (each a `›`-separated path), `learning_resource_types`, `license_url`, `original_url`.
+
 ## Resources, extraction and uploads (#49)
 
 Every resource (`GET /api/courses/{id}/resources`, `GET /api/imports/{id}/inventory`) has a `state`. The inventory's `inventory.states` counts use the same rule:

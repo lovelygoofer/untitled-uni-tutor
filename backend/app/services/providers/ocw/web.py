@@ -32,6 +32,7 @@ from app.services.providers.ocw.classify import (
     attribution,
     category_for,
     classify_rights,
+    html_to_blocks,
     html_to_text,
     kind_for,
     pair_assignments,
@@ -376,6 +377,7 @@ def page_from_json(data: dict[str, Any], url: str, path: str) -> ParsedPage | No
         parent_uid=data.get("parent_uid") or None,
         description=data.get("description") or None,
         body_text=html_to_text(data.get("content")),
+        blocks=html_to_blocks(data.get("content")),
         ocw_type=data.get("ocw_type") or None,
         item_type=item_type,
     )

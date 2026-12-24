@@ -70,6 +70,7 @@ export function EvaluationReviewPanel({
     const controller = new AbortController();
     listReviews(evaluation.submission_id, evaluation.id, controller.signal)
       .then((h) => {
+        if (controller.signal.aborted) return;
         setLoadError(null);
         setHistory(h);
       })

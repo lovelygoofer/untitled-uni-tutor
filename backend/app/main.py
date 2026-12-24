@@ -16,6 +16,7 @@ from app.api.router import api_router
 from app.core.config import APP_NAME, APP_VERSION, Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.local_security import LocalSecurityMiddleware
+from app.db.session import create_db_engine, get_db, session_dependency
 from app.services.files.startup import (
     collect_garbage_at_startup,
     sweep_parse_workspaces_at_startup,
@@ -28,7 +29,12 @@ logger = logging.getLogger(__name__)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
+    """Build the API. Startup and requests both use the given settings' database."""
     settings = settings or get_settings()
+    # The application's own settings use the shared engine; others (tests, tools) get one.
+    own_engine = (
+        None if settings is get_settings() else create_db_engine(settings.resolved_database_url)
+    )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -42,6 +48,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if proxy_configured():
             logger.warning(PROXY_MESSAGE)
         yield
+        if own_engine is not None:
+            own_engine.dispose()
 
     app = FastAPI(
         lifespan=lifespan,
@@ -51,6 +59,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         docs_url="/api/docs",
         redoc_url=None,
     )
+    if own_engine is not None:
+        app.dependency_overrides[get_settings] = lambda: settings
+        app.dependency_overrides[get_db] = session_dependency(own_engine)
 
     app.add_middleware(
         CORSMiddleware,

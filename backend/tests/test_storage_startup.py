@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 import pytest
+from alembic import command
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
@@ -14,10 +15,12 @@ from app.core.config import (
     DEFAULT_COURSE_RESOURCE_MAX_BYTES,
     DEFAULT_UPLOAD_MAX_BYTES,
     Settings,
+    get_settings,
 )
+from app.db.session import get_engine
 from app.main import create_app
 from app.services.files import DEFAULT_GC_MIN_AGE, build_file_store
-from tests.conftest import assert_not_real_data
+from tests.conftest import assert_not_real_data, clear_app_singletons, make_alembic_config
 
 
 def make_settings(database_url: str, storage: Path) -> Settings:
@@ -67,8 +70,40 @@ def test_startup_garbage_collection_failure_does_not_block_startup(database_url,
     assert "Startup storage cleanup failed" in caplog.text
 
 
+@pytest.mark.parametrize("shared_is_migrated", [True, False])
+@pytest.mark.parametrize("supplied_is_migrated", [True, False])
+def test_requests_use_the_supplied_database_not_the_shared_one(
+    tmp_path, monkeypatch, shared_is_migrated, supplied_is_migrated
+):
+    """Startup and requests see one database, whatever APP_DATABASE_URL holds (#61)."""
+    urls = {name: f"sqlite:///{tmp_path / name}.db" for name in ("shared", "supplied")}
+    if shared_is_migrated:
+        command.upgrade(make_alembic_config(urls["shared"]), "head")
+    if supplied_is_migrated:
+        command.upgrade(make_alembic_config(urls["supplied"]), "head")
+    monkeypatch.setenv("APP_DATABASE_URL", urls["shared"])
+    clear_app_singletons()
+
+    app = create_app(make_settings(urls["supplied"], tmp_path / "storage"))
+    with TestClient(app, base_url="http://localhost:8000") as client:
+        body = client.get("/api/health").json()
+    assert body["status"] == ("ok" if supplied_is_migrated else "degraded")
+    assert body["app"]["environment"] == "test"  # get_settings follows as well
+    assert get_engine.cache_info().currsize == 0  # the shared database was never opened
+
+
+def test_the_application_settings_keep_the_shared_engine(migrated_database_url, monkeypatch):
+    monkeypatch.setenv("APP_DATABASE_URL", migrated_database_url)
+    clear_app_singletons()
+    app = create_app(get_settings())
+    assert not app.dependency_overrides
+    with TestClient(app, base_url="http://localhost:8000") as client:
+        assert client.get("/api/health").json()["status"] == "ok"
+
+
 def test_default_test_settings_never_point_at_real_data():
     assert_not_real_data(Settings())
+    assert_not_real_data(get_settings())  # the cached settings every service is built from
 
 
 # ---------------------------------------------------------------- size settings

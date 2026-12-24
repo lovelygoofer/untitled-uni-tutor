@@ -5,6 +5,7 @@ never touch the real ``data/app.db`` or ``data/storage`` and never affect each o
 The app runs storage garbage collection at startup, so this isolation matters.
 """
 
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -13,10 +14,11 @@ from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import BACKEND_DIR, REPO_ROOT, Settings, get_settings
-from app.db.session import create_db_engine, get_db
+from app.db.session import create_db_engine, get_db, get_engine
 from app.main import create_app
 
 
@@ -26,17 +28,37 @@ def make_alembic_config(database_url: str) -> Config:
     return config
 
 
+def clear_app_singletons() -> None:
+    """Forget the cached settings, engine and services (every ``lru_cache`` in ``app``)."""
+    if get_engine.cache_info().currsize:
+        get_engine().dispose()
+    for name, module in list(sys.modules.items()):
+        if name == "app" or name.startswith("app."):
+            for value in list(vars(module).values()):
+                if callable(clear := getattr(value, "cache_clear", None)):
+                    clear()
+
+
 @pytest.fixture(autouse=True)
-def isolated_app_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Point any ``Settings()`` created during a test at temporary paths."""
+def isolated_app_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Point any ``Settings()`` created during a test at temporary paths.
+
+    Importing ``app.main`` caches the developer's real settings, and services built
+    from them would outlive a test, so the cached objects are dropped as well.
+    """
     monkeypatch.setenv("APP_DATABASE_URL", f"sqlite:///{tmp_path / 'isolated-app.db'}")
     monkeypatch.setenv("APP_STORAGE_DIR", str(tmp_path / "app-storage"))
     monkeypatch.setenv("APP_WORK_DIR", str(tmp_path / "app-work"))
     monkeypatch.setenv("APP_CACHE_DIR", str(tmp_path / "app-cache"))
+    clear_app_singletons()
+    yield
+    clear_app_singletons()
 
 
 def assert_not_real_data(settings: Settings) -> None:
     real_data = (REPO_ROOT / "data").resolve()
+    database = make_url(settings.resolved_database_url).database
+    assert database and not Path(database).resolve().is_relative_to(real_data)
     assert not settings.resolved_storage_dir.resolve().is_relative_to(real_data)
     assert not settings.resolved_work_dir.resolve().is_relative_to(real_data)
     assert not settings.resolved_cache_dir.resolve().is_relative_to(real_data)

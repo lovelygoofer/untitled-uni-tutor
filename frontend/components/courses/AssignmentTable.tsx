@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { SubmissionPanel } from "@/components/courses/SubmissionPanel";
 import { ResourceAccess } from "@/components/courses/ResourceAccess";
@@ -31,9 +31,18 @@ const STATUS_LABELS: Record<CompletionStatus, string> = {
   skipped: "Skipped",
 };
 
-export function deadlineTone(a: Assignment): string {
+export function useDeadlineClock() {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return now;
+}
+
+export function deadlineTone(a: Assignment, now: number): string {
   if (!a.personal_deadline || ["completed", "skipped"].includes(a.completion_status)) return "text-stone-500";
-  const ms = new Date(a.personal_deadline).getTime() - Date.now();
+  const ms = new Date(a.personal_deadline).getTime() - now;
   if (ms < 0) return "text-red-700 font-medium";
   if (ms < 3 * 24 * 3600 * 1000) return "text-amber-800 font-medium";
   return "text-stone-700";
@@ -61,6 +70,7 @@ function Row({
   const [showSolution, setShowSolution] = useState(false);
   const [showSubmit, setShowSubmit] = useState(false);
   const a = assignment;
+  const now = useDeadlineClock();
   const gate = useMemo(() => createMutationGate(), []);
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
@@ -184,13 +194,13 @@ function Row({
           <span className="block">My deadline (UTC)</span>
           <input
             type="datetime-local"
-            className={`max-w-full rounded border border-stone-300 px-2 py-1 text-xs ${deadlineTone(a)}`}
+            className={`max-w-full rounded border border-stone-300 px-2 py-1 text-xs ${deadlineTone(a, now)}`}
             value={edit.value}
             disabled={busy || submissionBusy}
             onChange={(e) => setDraft(e.target.value)}
           />
           <span className="block">Saved: {edit.persisted || "Not set"} (UTC)</span>
-          <span className="block">{deadlineState(a, Date.now())}</span>
+          <span className="block">{deadlineState(a, now)}</span>
           {edit.dirty ? (
             <span className="block">
               Unsaved draft

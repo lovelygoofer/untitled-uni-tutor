@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { deadlineTime, deadlineState as classifyDeadline, displayDeadline } from "@/lib/assignments.mjs";
-import { deadlineTone } from "@/components/courses/AssignmentTable";
+import { deadlineTone, useDeadlineClock } from "@/components/courses/AssignmentTable";
 import { Button } from "@/components/ui/Button";
 import { dashboardState, deadlineHref } from "@/lib/dashboard.mjs";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -14,6 +14,7 @@ import { listAssignments, listCourses, type Assignment, type Course } from "@/li
 
 /** Upcoming personal deadlines and overall completion, across imported courses. */
 export function StudyOverview() {
+  const now = useDeadlineClock();
   const [courses, setCourses] = useState<Course[] | null>(null);
   const [assignments, setAssignments] = useState<Assignment[] | null>(null);
   const [courseError, setCourseError] = useState<string | null>(null);
@@ -48,7 +49,7 @@ export function StudyOverview() {
   }, [assignmentVersion]);
 
   const upcoming = (assignments ?? [])
-    .filter((a) => ["Overdue", "Upcoming"].includes(classifyDeadline(a, Date.now())))
+    .filter((a) => ["Overdue", "Upcoming"].includes(classifyDeadline(a, now)))
     .sort((a, b) => (deadlineTime(a.personal_deadline) ?? 0) - (deadlineTime(b.personal_deadline) ?? 0))
     .slice(0, 8);
   const totals = (courses ?? []).reduce(
@@ -100,8 +101,8 @@ export function StudyOverview() {
                     <span className="ml-2 text-xs text-stone-500">{a.course.course_number}</span>
                   ) : null}
                 </span>
-                <span className={`text-xs ${deadlineTone(a)}`}>
-                  {classifyDeadline(a, Date.now())} · {displayDeadline(a.personal_deadline)}
+                <span className={`text-xs ${deadlineTone(a, now)}`}>
+                  {classifyDeadline(a, now)} · {displayDeadline(a.personal_deadline)}
                 </span>
               </li>
             ))}

@@ -66,6 +66,10 @@ The frontend client (`frontend/lib/api/client.ts`) turns these into `ApiError` o
 
 ## Endpoints
 
+### `GET /`
+
+A small landing page (#81) that identifies the backend and its version and links to `/api/health`, `/api/docs` and the frontend (the first `APP_CORS_ORIGINS` entry, `http://localhost:3000` by default). It does not check the database; use `/api/health` for that. A client sending `Accept: application/json` gets the same information as JSON. Not part of the OpenAPI schema.
+
 ### `GET /api/health`
 Reports whether the API is running and the database is reachable and migrated.
 Responds with **HTTP 200 whenever the API is running**; read `status` and `database.status` for the real state.

@@ -96,7 +96,7 @@ python -m app.serve --reload
 
 Use the supported launcher (not raw Uvicorn or a reverse proxy); it validates the bind address and disables proxy headers. See [local API security](docs/API.md#local-api-security-u5).
 
-The API runs at http://localhost:8000. Check it at http://localhost:8000/api/health; interactive API docs are at http://localhost:8000/api/docs.
+The API runs at http://localhost:8000. Opening that address in a browser shows a short page confirming the backend is running, with links to the health check (http://localhost:8000/api/health, which checks the database), the interactive API docs (http://localhost:8000/api/docs) and the dashboard. The app itself is the frontend, at http://localhost:3000 by default (the first entry of `APP_CORS_ORIGINS`).
 
 Next time, you only need `cd backend`, `.\.venv\Scripts\Activate.ps1` and `python -m app.serve --reload` (plus `alembic upgrade head` after pulling changes that add migrations).
 

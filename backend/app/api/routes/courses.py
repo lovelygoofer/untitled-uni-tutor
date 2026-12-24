@@ -20,7 +20,9 @@ from app.schemas.courses import (
     SyllabusItemPatch,
     assignment_json,
     course_json,
+    course_specifications,
     iso,
+    official_syllabus,
     resource_json,
     run_json,
     syllabus_json,
@@ -141,6 +143,8 @@ def get_course(course_id: str, db: Db) -> dict[str, Any]:
     return course_json(
         course,
         syllabus=[syllabus_json(i) for i in items],
+        official_syllabus=official_syllabus(course, list(items)),
+        specifications=course_specifications(course),
         assignments=[assignment_json(a, now=now) for a in assignments],
         deadline_status_as_of=iso(now),
         progress=_progress(db, course_id),

@@ -341,7 +341,11 @@ class ImportService:
                 if item.sequence_source != "user":
                     item.sequence_number = page.sequence_number
                     item.sequence_source = page.sequence_source
-                item.source_metadata = {"path": page.path, "body_text": page.body_text}
+                item.source_metadata = {
+                    "path": page.path,
+                    "body_text": page.body_text,
+                    "blocks": page.blocks,
+                }
                 item.source_hash = _hash([page.title, page.description, page.body_text])
                 items_by_uid[page.uid] = item
             for uid, item in existing_items.items():

@@ -196,6 +196,88 @@ def syllabus_json(item: SyllabusItem) -> dict[str, Any]:
     }
 
 
+def _strings(value: Any) -> list[str]:
+    if isinstance(value, str):
+        return [part.strip() for part in value.split(",") if part.strip()]
+    if isinstance(value, (list, tuple)):
+        return [str(v).strip() for v in value if isinstance(v, (str, int)) and str(v).strip()]
+    return []
+
+
+def course_specifications(course: Course) -> dict[str, Any]:
+    """Catalogue facts about the course (#80): shown in Overview, never as the syllabus."""
+    meta = course.source_metadata or {}
+    topics = []
+    for topic in meta.get("topics") or []:
+        path = _strings(topic) if isinstance(topic, (list, tuple)) else _strings([topic])
+        if path:
+            topics.append(" › ".join(path))
+    return {
+        "course_number": course.course_number,
+        "extra_course_numbers": _strings(meta.get("extra_course_numbers")),
+        "term": course.term,
+        "year": course.year,
+        "level": course.level,
+        "instructors": course.instructors,
+        "departments": _strings(meta.get("department_numbers")),
+        "topics": topics,
+        "learning_resource_types": _strings(meta.get("learning_resource_types")),
+        "license_url": course.license_url,
+        "original_url": course.original_url,
+    }
+
+
+def _is_syllabus_page(item: SyllabusItem) -> int:
+    """How surely a page is the course's syllabus: 3 by path, 2 by title, 1 by type."""
+    path = str((item.source_metadata or {}).get("path") or "").strip("/").lower()
+    title = " ".join(item.title.lower().split())
+    if path == "syllabus":
+        return 3
+    if title in {"syllabus", "course syllabus"}:
+        return 2
+    if item.item_type == "syllabus" and item.parent_id is None:
+        return 1
+    return 0
+
+
+def official_syllabus(course: Course, items: list[SyllabusItem]) -> dict[str, Any]:
+    """The source's syllabus page, separate from the list of course pages (#80).
+
+    ``status`` is ``available`` with the page's structured ``blocks`` (or only
+    ``text`` for imports made before blocks were stored), or ``unavailable`` with a
+    ``reason``. Course metadata is never substituted for a missing syllabus.
+    """
+    ranked = [
+        (rank, -index, item)
+        for index, item in enumerate(items)
+        if not item.removed_upstream and (rank := _is_syllabus_page(item))
+    ]
+    if not ranked:
+        return {
+            "status": "unavailable",
+            "reason": "The imported course has no syllabus page.",
+            "item_id": None,
+            "title": None,
+            "source_url": course.original_url,
+            "blocks": None,
+            "text": None,
+        }
+    page = max(ranked, key=lambda r: (r[0], r[1]))[2]
+    meta = page.source_metadata or {}
+    blocks = meta.get("blocks") if isinstance(meta.get("blocks"), list) else None
+    text = meta.get("body_text") or None
+    available = bool(blocks or text)
+    return {
+        "status": "available" if available else "unavailable",
+        "reason": None if available else "The syllabus page on the source has no text.",
+        "item_id": page.id,
+        "title": page.title,
+        "source_url": page.source_url or course.original_url,
+        "blocks": blocks,
+        "text": text,
+    }
+
+
 def assignment_json(asg: Assignment, *, now: datetime, **extra: Any) -> dict[str, Any]:
     """An assignment; ``now`` is the one clock every assignment in a response uses."""
     return {

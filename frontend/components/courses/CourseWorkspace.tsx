@@ -33,6 +33,10 @@ import { deadlineTarget } from "@/lib/dashboard.mjs";
 import { aiTaskNotice } from "@/lib/study.mjs";
 import { OFFLINE_IMPORT } from "@/lib/connectivity.mjs";
 import { useOnline } from "@/components/layout/Connectivity";
+import {
+  CourseSpecificationsDisclosure,
+  OfficialSyllabusContent,
+} from "@/components/courses/OfficialSyllabus";
 import { safeSourceUrl, sections, resourceCategory, workspaceSection } from "@/lib/workspace.mjs";
 
 type Tab = (typeof sections)[number]["id"];
@@ -550,7 +554,7 @@ export function CourseWorkspace({
             <div className="grid gap-4 lg:grid-cols-2">
               <Panel title="Study progress" icon="progress">
                 <dl className="grid grid-cols-2 gap-3 text-sm">
-                  <dt className="text-stone-500">Syllabus sections done</dt>
+                  <dt className="text-stone-500">Course pages done</dt>
                   <dd>
                     {p.syllabus_completed} of {p.syllabus_total}
                   </dd>
@@ -580,6 +584,7 @@ export function CourseWorkspace({
                   </p>
                 )}
               </Panel>
+              <CourseSpecificationsDisclosure specs={course.specifications} />
             </div>
           ) : null}
 
@@ -593,6 +598,19 @@ export function CourseWorkspace({
 
           {tab === "syllabus" ? (
             <Panel title="Syllabus">
+              <OfficialSyllabusContent
+                official={course.official_syllabus}
+                courseUrl={course.original_url}
+              />
+            </Panel>
+          ) : null}
+
+          {tab === "syllabus" ? (
+            <Panel title="Course pages and your progress">
+              <p className="mb-2 text-xs text-stone-500">
+                Your progress and planned dates for each page of the course. They are kept
+                separately from the source and survive a refresh.
+              </p>
               {course.syllabus.length ? (
                 <ol className="divide-y divide-stone-100">
                   {course.syllabus.map((item) => (
@@ -609,7 +627,7 @@ export function CourseWorkspace({
                 </ol>
               ) : (
                 <p className="text-sm text-stone-500">
-                  This course has no syllabus pages; see Resources.
+                  This course has no pages to track; see Resources.
                 </p>
               )}
             </Panel>

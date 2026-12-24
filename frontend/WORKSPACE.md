@@ -17,6 +17,8 @@ from the course `progress` object; an unknown value is not shown as zero. Offici
 syllabus and personal schedule stay separate, solutions stay hidden until revealed,
 and source links go through `safeSourceUrl`.
 
+**Syllabus and specifications (#80).** The Syllabus section shows the source's own syllabus page (`official_syllabus` from `GET /api/courses/{id}`) as headings, paragraphs, lists and tables in source order, with a link to the original. It is rendered as text, never as HTML. Below it, _Course pages and your progress_ lists every course page with its completion checkbox and planned date; that personal record is kept separately from the source and survives a refresh. When a course has no syllabus page the section says so and links to the source; course metadata or navigation is never shown in its place. Courses imported before #80 show the syllabus text without headings until they are refreshed. Catalogue facts (course number, term, level, instructors, departments, topics, resource types) are in the _Course specifications_ disclosure in Overview.
+
 Reads use `apiGet` with cancellation; every mutation goes through `apiWrite` (U5),
 including submission uploads, which send base64 file content as JSON.
 

@@ -405,6 +405,8 @@ try {
   await p.getByRole("button", { name: /^Resources/ }).click();
   await p.getByRole("button", { name: "AI summary of Lecture 1 Notes" }).click();
   const generate = p.getByRole("button", { name: /Generate (a new )?summary/ }).first();
+  await p.getByText("No summaries of this resource yet.").waitFor();
+  await generate.and(p.locator("button:enabled")).waitFor();
   assert.equal(await generate.isDisabled(), false, "AI is available again online");
   assert.equal(await p.getByText(/You are offline/).count(), 0);
   await p.getByRole("button", { name: /^Assignments/ }).click();

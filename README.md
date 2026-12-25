@@ -30,7 +30,7 @@ The recommended way to use Untitled Uni Tutor is the Windows desktop installer. 
 4. Extract the ZIP and run the `*_x64-setup.exe` installer.
 5. Launch **Untitled Uni Tutor** from the Windows Start Menu.
 
-The workflow artifact is a build download and may expire. When a versioned release is published, use the installer attached to that release instead. The installer is currently unsigned, so Windows SmartScreen may identify it as an unrecognised app. Only use installers obtained from this repository.
+The workflow artifact is a build download and may expire. When a versioned release is published, use the installer attached to that release instead. From the first signed release on, the app offers later versions itself (see [releasing and updates](docs/RELEASING.md)). The installer is currently unsigned, so Windows SmartScreen may identify it as an unrecognised app. Only use installers obtained from this repository.
 
 For full installation, backup, update, restore, uninstall and troubleshooting instructions, see **[Windows desktop guide](docs/DESKTOP.md)**.
 

@@ -82,8 +82,22 @@ the version that matches it. The app never deletes these copies; delete old ones
 yourself when you no longer need them.
 
 ### Update
-Download the newer installer and run it, with the app closed. It replaces the program
-and leaves your data folder alone. On first start, the new version updates your
+The app checks for a newer version shortly after it starts and twice a day while it is
+open. When there is one, a banner shows your version and the new one:
+- **Download and install** downloads the update and checks its signature. The app then
+  closes, a small installer window runs, and the app reopens and says "Updated to
+  version X".
+- **Later** hides the banner for a few days. **Settings → App updates** still offers the
+  update and has **Check for updates**.
+
+Nothing is installed until you choose it. If you're offline or the update service can't
+be reached, the app works as normal and Settings says so. If a download is interrupted
+or an update fails its signature check, nothing is changed and you can try again.
+
+You can also download a newer installer from the project's
+[releases](https://github.com/lovelygoofer/untitled-uni-tutor/releases) and run it with
+the app closed. Either way, the update replaces the program and leaves your data folder
+alone. On first start, the new version updates your
 database if needed, after saving a copy in `backups\`. While that happens, the startup
 page says "Updating your data".
 
@@ -207,6 +221,9 @@ folder while the app is open.
 | Packaging checks | `.github/workflows/desktop.yml` | Builds the installer on `windows-latest`. Runs the frozen backend's `--self-check`. Scans the bundle and the frontend export for planted secrets, databases and `.env` files. |
 | Real installation on Windows | `desktop/scripts/windows_smoke.py` in the same workflow | Silent install, Start Menu shortcut, launch from the installed exe, ready, migration backup, 127.0.0.1-only listener, U5 checks, the frontend saving a change through the bundled backend (`ui_check.mjs`), closing the window stops the backend, relaunch keeps data, a second copy is refused, silent upgrade to 0.1.1 keeps data, installed files and logs hold no secrets, no key on the backend command line, uninstall keeps the data folder. |
 
+| In-app updates on Windows | `desktop/scripts/windows_update_check.py` in the same workflow | With a throwaway signing key and a local release server: the update service is down at startup (the app works, no banner), no release, malformed metadata, same version, an update signed by another key (refused), an interrupted download (refused), **Later**, then a real update confirmed in Settings: the app closes, the installer runs, the new version reopens and reports it, and the database, files, progress and `settings.env` are unchanged. See [RELEASING.md](RELEASING.md). |
+| Update UI logic | `frontend/tests/updates.test.mjs` | When the banner appears, what Settings says, progress, and that failed automatic checks never interrupt. |
+
 The CI runner shows the window in its own desktop session. Screenshots and logs are
 uploaded as the `desktop-check` artifact. The workflow does not click through the
 graphical installer pages; that is a manual check.
@@ -214,8 +231,9 @@ graphical installer pages; that is a manual check.
 ### Known limitations
 - **Not code-signed:** SmartScreen warns on first run until the project has a signing
   certificate.
-- **No automatic updates:** updating means running a newer installer. Tauri's updater
-  would need a signing key and a place to publish releases.
+- **Updates start with the first signed release:** copies installed before the first
+  release built with the updater key (planned: 1.2.0) must install that release by hand
+  once. See [RELEASING.md](RELEASING.md).
 - **Size:** about 120 MB installed, mostly the Python runtime and the document parsers.
 - **Windows only:** macOS and Linux builds work in principle but are not packaged or
   tested here.

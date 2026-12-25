@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { UpdateSettings } from "@/components/desktop/UpdateSettings";
 import { SystemStatus } from "@/components/system/SystemStatus";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
@@ -29,6 +30,7 @@ export default function SettingsPage() {
           </p>
         </Panel>
         <SystemStatus />
+        <UpdateSettings />
       </div>
     </>
   );

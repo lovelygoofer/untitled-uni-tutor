@@ -3,11 +3,13 @@
 //! A small Tauri window around the existing app: it starts the bundled local backend
 //! (`backend.rs`), shows a startup page while it gets ready, then opens the app that
 //! the backend serves on a loopback address. When the window closes, the backend is
-//! asked to stop and, if it does not, is ended.
+//! asked to stop and, if it does not, is ended. `updater.rs` offers signed updates
+//! from the project's releases, installed only when the user chooses to.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod backend;
+mod updater;
 
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 
@@ -15,11 +17,22 @@ fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(backend::Backend::default())
+        .manage(updater::Updater::default())
         .invoke_handler(tauri::generate_handler![
             backend::backend_status,
-            backend::retry_backend
+            backend::retry_backend,
+            updater::update_status,
+            updater::check_for_updates,
+            updater::install_update,
+            updater::postpone_update,
+            updater::dismiss_update_outcome
         ])
         .setup(|app| {
+            // Only builds made with an updater key and endpoint check for updates.
+            if updater::configured(app.handle()) {
+                app.handle()
+                    .plugin(tauri_plugin_updater::Builder::new().build())?;
+            }
             let handle = app.handle().clone();
             let popup_handle = app.handle().clone();
             let window =
@@ -39,6 +52,7 @@ fn main() {
                 app.state::<backend::Backend>().set_startup_url(url);
             }
             backend::start(app.handle());
+            updater::init(app.handle());
             Ok(())
         })
         .build(tauri::generate_context!())

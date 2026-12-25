@@ -104,6 +104,32 @@ pub fn allow_navigation(app: &AppHandle, url: &Url) -> bool {
     false
 }
 
+/// True for the app's own pages: the bundled startup page, or a page of the app served
+/// by the running local backend outside `/api/` (API responses, including downloaded
+/// course files, never count as app pages).
+pub fn is_trusted_page(app: &AppHandle, url: &Url) -> bool {
+    if is_app_page(url) {
+        return true;
+    }
+    let Some(origin) = app.state::<Backend>().origin() else {
+        return false;
+    };
+    url.scheme() == "http"
+        && url.host_str() == Some("127.0.0.1")
+        && url.port() == origin.port()
+        && url.path() != "/api"
+        && !url.path().starts_with("/api/")
+}
+
+/// Start the backend again if it was stopped (used when an update could not start
+/// its installer after the backend had been stopped for it).
+pub fn restart_if_stopped(app: &AppHandle) {
+    let stopped = app.state::<Backend>().child.lock().unwrap().is_none();
+    if stopped {
+        start(app);
+    }
+}
+
 /// Open a web link in the user's default browser (only http and https).
 pub fn open_externally(_app: &AppHandle, url: &Url) {
     if matches!(url.scheme(), "https" | "http") {

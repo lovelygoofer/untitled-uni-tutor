@@ -2,7 +2,9 @@ name: Desktop (Windows)
 
 # Builds the Windows installer (#54) and checks it on a fresh Windows machine:
 # silent install, launch, frontend <-> bundled backend, close, relaunch, second copy,
-# upgrade, secret scan and uninstall. See docs/DESKTOP.md.
+# upgrade, secret scan and uninstall; then in-app updates end to end against a local
+# release server, signed with a throwaway key made for this run (never the release
+# key). See docs/DESKTOP.md and docs/RELEASING.md.
 on:
   pull_request:
   push:
@@ -19,7 +21,7 @@ jobs:
   windows-installer:
     name: windows installer (build, install, launch, upgrade)
     runs-on: windows-latest
-    timeout-minutes: 75
+    timeout-minutes: 100
     env:
       # Planted in .env files and the build environment; must never be packaged.
       UUT_SECRET_CANARY: sk-ant-canary-${{ github.run_id }}-0123456789abcdefghij
@@ -54,9 +56,24 @@ jobs:
             "$UUT_SECRET_CANARY" "not-public" > frontend/.env.local
       - name: Install build tools
         run: |
-          python -m pip install -r backend/requirements-desktop.txt
+          python -m pip install -r backend/requirements-desktop.txt -r desktop/requirements-release.txt
           (cd frontend && npm ci)
           (cd desktop && npm ci)
+      - name: Throwaway updater signing keys for this run
+        run: |
+          KEYS="$RUNNER_TEMP/updater-keys"
+          mkdir -p "$KEYS"
+          PASSWORD=$(python -c "import secrets; print(secrets.token_hex(16))")
+          echo "::add-mask::$PASSWORD"
+          (cd desktop && npx tauri signer generate --ci -p "$PASSWORD" -w "$KEYS/test.key")
+          (cd desktop && npx tauri signer generate --ci -p "$PASSWORD" -w "$KEYS/other.key")
+          {
+            echo "UUT_UPDATER_PUBKEY=$(cat "$KEYS/test.key.pub")"
+            echo "UUT_UPDATER_ENDPOINT=http://127.0.0.1:8765/latest.json"
+            echo "TAURI_SIGNING_PRIVATE_KEY=$KEYS/test.key"
+            echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$PASSWORD"
+            echo "UPDATER_KEYS=$KEYS"
+          } >> "$GITHUB_ENV"
       - name: Build installer 0.1.0
         env:
           APP_AI_OPENAI_API_KEY: ${{ env.UUT_SECRET_CANARY }}
@@ -71,12 +88,46 @@ jobs:
           python desktop/scripts/scan_secrets.py desktop/src-tauri/backend-dist frontend/out
       - name: Build upgrade installer 0.1.1
         run: |
-          mkdir -p installers/old installers/new
-          cp desktop/src-tauri/target/release/bundle/nsis/*.exe installers/old/
+          mkdir -p installers/old installers/new installers/foreign
+          cp desktop/src-tauri/target/release/bundle/nsis/*.exe* installers/old/
           python desktop/scripts/build.py --skip-frontend --skip-backend --version 0.1.1
-          cp desktop/src-tauri/target/release/bundle/nsis/*0.1.1*.exe installers/new/
+          cp desktop/src-tauri/target/release/bundle/nsis/*0.1.1*.exe* installers/new/
           ls -la installers/old installers/new
           rm -f .env frontend/.env.local
+      - name: Updater signatures verify independently; a foreign signature does not
+        run: |
+          for dir in old new; do
+            installer=$(ls installers/$dir/*.exe)
+            test -f "$installer.sig"
+            python desktop/scripts/update_manifest.py write --version 0.0.0 \
+              --installer "$installer" --url-base http://127.0.0.1:8765/files \
+              --out "installers/$dir/latest.json"
+            python desktop/scripts/update_manifest.py verify "installers/$dir/latest.json" \
+              --pubkey "$UUT_UPDATER_PUBKEY" --installer "$installer"
+          done
+          # The 0.1.1 installer signed by another key, for the refused-update test.
+          cp installers/new/*.exe installers/foreign/
+          foreign=$(ls installers/foreign/*.exe)
+          (cd desktop && env -u TAURI_SIGNING_PRIVATE_KEY npx tauri signer sign -f "$UPDATER_KEYS/other.key" "../$foreign")
+          python desktop/scripts/update_manifest.py write --version 0.0.0 \
+            --installer "$foreign" --url-base http://127.0.0.1:8765/files \
+            --out installers/foreign/latest.json
+          ! python desktop/scripts/update_manifest.py verify installers/foreign/latest.json \
+            --pubkey "$UUT_UPDATER_PUBKEY" --installer "$foreign"
+      - name: Build the downloadable installer (updates from GitHub Releases)
+        # The test builds above trust a throwaway key and a local server. The installer
+        # people download trusts the project's real public key (a public repository
+        # variable) and checks the project's releases. It is not signed for the updater.
+        env:
+          UUT_UPDATER_PUBKEY: ${{ vars.UPDATER_PUBLIC_KEY }}
+          UUT_UPDATER_ENDPOINT: ""
+          TAURI_SIGNING_PRIVATE_KEY: ""
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        run: |
+          mkdir -p installers/download
+          python desktop/scripts/build.py --skip-frontend --skip-backend
+          cp desktop/src-tauri/target/release/bundle/nsis/*.exe installers/download/
+          ls -la installers/download
       - name: Install Playwright for the UI check
         working-directory: desktop
         run: |
@@ -90,11 +141,21 @@ jobs:
           --upgrade-version 0.1.1
           --ui-check desktop/scripts/ui_check.mjs
           --screenshots screenshots
+      - name: In-app update, end to end (refusals, then a real update over existing data)
+        run: >
+          python desktop/scripts/windows_update_check.py
+          --installer installers/old/*.exe
+          --update installers/new/*.exe
+          --update-version 0.1.1
+          --foreign-signature installers/foreign/*.exe.sig
+          --ui desktop/scripts/update_ui.mjs
+          --screenshots screenshots
       - name: Collect logs
         if: always()
         run: |
           mkdir -p screenshots
           cp -r "$LOCALAPPDATA/UntitledUniTutor/logs" screenshots/ 2>/dev/null || true
+          cp "$APPDATA/io.github.lovelygoofer.untitleduniutor/updates.json" screenshots/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -104,5 +165,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: untitled-uni-tutor-windows-installer
-          path: installers/old/*.exe
+          path: installers/download/*.exe
           retention-days: 14

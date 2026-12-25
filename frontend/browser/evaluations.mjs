@@ -342,6 +342,14 @@ async function fixture() {
     else if (path === "/api/ai/status") reply = { json: aiStatus(state.aiProblem) };
     else if (path === "/api/courses/c") reply = { json: course };
     else if (path === "/api/courses/c/resources") reply = { json: { resources: [] } };
+    else if (path === "/api/submissions/limits")
+      reply = {
+        json: {
+          max_file_bytes: 52428800,
+          max_file_size_text: "50 MiB",
+          max_files_per_submission: 50,
+        },
+      };
     else if (path === "/api/assignments/a/submissions") {
       // Attempt 2's text is still being extracted until the test says otherwise.
       const pending = (sub) =>

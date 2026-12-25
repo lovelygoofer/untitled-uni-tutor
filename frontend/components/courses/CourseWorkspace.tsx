@@ -635,6 +635,15 @@ export function CourseWorkspace({
           {tab === "lectures" ? (
             <>
               {" "}
+              {groups.lectures.length ? (
+                <p className="text-sm text-stone-600">
+                  Lecture materials: {counts.lectures} in total (
+                  {groups.lectures
+                    .map(([category, items]) => `${categoryLabel(category)} ${items.length}`)
+                    .join(", ")}
+                  ). Captions and transcripts are listed in Resources.
+                </p>
+              ) : null}
               <ResourceGroups
                 groups={groups.lectures}
                 empty="No lecture materials in this course."

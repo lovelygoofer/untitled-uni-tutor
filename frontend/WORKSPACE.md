@@ -22,6 +22,13 @@ and source links go through `safeSourceUrl`.
 Reads use `apiGet` with cancellation; every mutation goes through `apiWrite` (U5),
 including submission uploads, which send base64 file content as JSON.
 
+**Search, lectures and uploads (#49).** Each search result says how it matched (exact
+number, cross-listed, related, title or address) and lists its other numbers. The last
+results stay in memory while the app is open, so leaving the importer and returning does
+not repeat a slow search; a reload keeps only the query. Lectures states its total and the
+count of each type. Uploads are checked against `GET /api/submissions/limits` before a
+file is read, and a failed text extraction is explained separately from the upload.
+
 ## AI study tools
 
 Summaries and course Q&A call only the backend (PR #73); the browser never contacts an AI

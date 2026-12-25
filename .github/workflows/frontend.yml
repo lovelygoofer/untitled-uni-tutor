@@ -40,6 +40,7 @@ jobs:
           node browser/deadlines.mjs
           node browser/syllabus.mjs
           node browser/removed.mjs
+          node browser/coursework.mjs
       # Hydration mismatches are reported only by development React (#82).
       - run: |
           npx next dev --port 3001 > /tmp/tutor-dev.log 2>&1 &

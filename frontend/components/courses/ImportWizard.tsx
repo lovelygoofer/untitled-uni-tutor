@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { splitRemoved } from "@/lib/workspace.mjs";
 import { ResourceAccess } from "@/components/courses/ResourceAccess";
 import { Button } from "@/components/ui/Button";
 import { useOnline } from "@/components/layout/Connectivity";
@@ -437,6 +438,7 @@ function InventoryStep({
 }) {
   const online = useOnline();
   const [resources, setResources] = useState<Resource[] | null>(null);
+  const [removedCount, setRemovedCount] = useState(0);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -451,11 +453,14 @@ function InventoryStep({
     getInventory(run.id)
       .then((inventory) => {
         if (!tracker.isCurrent(version)) return;
-        setResources(inventory.resources);
+        // Only what the source lists now can be chosen; the rest stays in the workspace.
+        const { current, removed } = splitRemoved(inventory.resources);
+        setResources(current);
+        setRemovedCount(removed.length);
         setError(null);
         setSelected(
           new Set(
-            inventory.resources
+            current
               .filter(
                 (resource) =>
                   resource.proposed_action === "download" &&
@@ -559,6 +564,13 @@ function InventoryStep({
             stay as links (restricted, unknown licence, videos or not files)
             {counts.downloaded ? `, ${counts.downloaded} already downloaded` : ""}.
           </p>
+          {removedCount ? (
+            <p className="mt-1 text-sm text-stone-600">
+              {removedCount} from an earlier import {removedCount === 1 ? "is" : "are"} no longer at
+              the source. {removedCount === 1 ? "It stays" : "They stay"} in the course with any
+              saved files.
+            </p>
+          ) : null}
           <label className="mt-3 flex items-center gap-2 text-sm text-stone-600">
             <input
               type="checkbox"
@@ -664,6 +676,9 @@ function ReportPanel({ run }: { run: ImportRun }) {
     ["Downloaded but text not extractable", d.unsupported],
     ["Unavailable at source", d.unavailable],
     ["Failed", d.failed],
+    ...(d.removed_upstream
+      ? ([["No longer at the source (kept)", d.removed_upstream]] as [string, number][])
+      : []),
   ];
   return (
     <Panel title="Import report" icon="resources" action={<RunStatusPill status={run.status} />}>

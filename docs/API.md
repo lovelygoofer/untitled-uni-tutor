@@ -164,7 +164,12 @@ Every resource (`GET /api/courses/{id}/resources`, `GET /api/imports/{id}/invent
 | `selected` | Waiting to be downloaded. |
 | `not_selected` | Discovered but not chosen. |
 
-`removed_upstream` is reported alongside the state, never instead of it.
+`removed_upstream` is reported alongside the state, never instead of it. It is `true` for a resource that the last refresh no longer found at the source (#60). Such rows and their saved files are kept, but they are history rather than current material:
+
+- A course's `progress` leaves them out of `resources_total` and `resources_downloaded` and counts them in `resources_removed`, as `inventory.states` does with `removed_upstream`.
+- They are never proposed for download, and Retry skips them. A saved copy can still be opened.
+- If a later refresh finds the same resource again (same name in its source URL), it becomes current again with the same ID and saved file.
+- Source metadata is cached for 24 hours, so a removal shows up in the first refresh after that.
 
 `GET /api/courses/{id}/resources` also reports `local_file` (#53): `true` only when the resource is `saved` **and** its bytes are present and intact in local storage, `false` otherwise. A `saved` record whose blob is missing or damaged therefore reads `state: "saved"`, `local_file: false`; the frontend shows it as missing, never as available offline. The import inventory does not check storage and reports `local_file: null`.
 

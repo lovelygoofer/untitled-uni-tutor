@@ -77,9 +77,14 @@ def _progress(db: Session, course_id: str) -> dict[str, int]:
     ).all()
     res = db.execute(
         select(Resource.download_status, func.count())
-        .where(Resource.course_id == course_id)
+        .where(Resource.course_id == course_id, Resource.removed_upstream.is_(False))
         .group_by(Resource.download_status)
     ).all()
+    removed = db.scalar(
+        select(func.count()).where(
+            Resource.course_id == course_id, Resource.removed_upstream.is_(True)
+        )
+    )
     items_d = dict(items)
     asg_d = dict(asg)
     res_d = dict(res)
@@ -90,6 +95,7 @@ def _progress(db: Session, course_id: str) -> dict[str, int]:
         "assignments_completed": asg_d.get("completed", 0),
         "resources_total": sum(res_d.values()),
         "resources_downloaded": res_d.get("downloaded", 0),
+        "resources_removed": removed or 0,
     }
 
 

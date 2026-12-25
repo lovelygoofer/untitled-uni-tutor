@@ -10,7 +10,7 @@ import {
   subscribeConnectivity,
 } from "../lib/connectivity.mjs";
 import { aiTaskNotice } from "../lib/study.mjs";
-import { resourceAccess } from "../lib/workspace.mjs";
+import { resourceAccess, splitRemoved } from "../lib/workspace.mjs";
 
 test("connectivity follows the browser and unknown counts as online", () => {
   assert.equal(readOnline({ onLine: false }), false);
@@ -100,4 +100,17 @@ test("only files whose bytes are stored locally are available offline", () => {
   );
   assert.equal(missing.kind, "unavailable");
   assert.match(missing.label, /^Unavailable at source: HTTP 404 · unavailable while offline$/);
+});
+
+test("resources removed at the source are separated in order and keep their saved copy", () => {
+  const saved = { id: "b", removed_upstream: true, download_status: "downloaded", file_id: "f" };
+  const rows = [{ id: "a", removed_upstream: false }, saved, { id: "c" }];
+  const { current, removed } = splitRemoved(rows);
+  assert.deepEqual([current.map((r) => r.id), removed.map((r) => r.id)], [["a", "c"], ["b"]]);
+  assert.equal(resourceAccess({ ...saved, local_file: true }, false).kind, "local");
+  // Nothing can be downloaded again once the source has dropped it.
+  assert.equal(
+    resourceAccess({ ...saved, local_file: false }, true).label,
+    "Saved copy missing from this computer",
+  );
 });

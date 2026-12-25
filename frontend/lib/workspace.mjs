@@ -43,6 +43,14 @@ export function filterCourses(courses, query) {
   );
 }
 
+/** Separate current resources from those the source no longer lists (#60), in order. */
+export function splitRemoved(resources) {
+  return {
+    current: resources.filter((r) => !r.removed_upstream),
+    removed: resources.filter((r) => r.removed_upstream),
+  };
+}
+
 /**
  * How a resource can be opened, and whether that works offline (#53).
  *
@@ -63,7 +71,9 @@ export function resourceAccess(resource, online = true) {
         kind: "missing",
         href,
         availableOffline: false,
-        label: "Saved copy missing from this computer · needs internet to download again" + offline,
+        label: resource.removed_upstream
+          ? "Saved copy missing from this computer"
+          : "Saved copy missing from this computer · needs internet to download again" + offline,
       };
     }
     return {

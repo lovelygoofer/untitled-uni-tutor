@@ -5,7 +5,7 @@ function Inline({ text }: { text: string }) {
     <>
       {inlineSpans(text).map((span, i) =>
         span.strong ? (
-          <strong key={i} className="font-semibold text-stone-900">
+          <strong key={i} className="font-semibold text-ink">
             {span.text}
           </strong>
         ) : (
@@ -19,11 +19,11 @@ function Inline({ text }: { text: string }) {
 /** AI-written text as headings, lists and paragraphs. Rendered as text, never as HTML. */
 export function AiText({ text }: { text: string }) {
   return (
-    <div className="space-y-2 text-sm leading-relaxed break-words text-stone-700">
+    <div className="reading space-y-3 break-words">
       {textBlocks(text).map((block, i) => {
         if (block.type === "heading")
           return (
-            <h4 key={i} className="pt-1 text-sm font-semibold text-stone-900">
+            <h4 key={i} className="pt-1 font-serif text-lg leading-snug font-semibold text-ink">
               <Inline text={block.text} />
             </h4>
           );
@@ -32,7 +32,7 @@ export function AiText({ text }: { text: string }) {
           return (
             <List
               key={i}
-              className={`space-y-1 pl-5 ${block.ordered ? "list-decimal" : "list-disc"}`}
+              className={`space-y-1.5 pl-5 marker:text-muted ${block.ordered ? "list-decimal" : "list-disc"}`}
             >
               {block.items.map((item, j) => (
                 <li key={j}>

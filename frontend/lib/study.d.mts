@@ -16,6 +16,15 @@ export function aiTaskNotice(
   task: string,
   online?: boolean,
 ): string | null;
+export interface AiTaskRow {
+  task: string;
+  label: string;
+  ready: boolean;
+  model: string;
+  where: string | null;
+  problem: string | null;
+}
+export function aiTaskRows(status: AiStatus | null): AiTaskRow[];
 export function studyError(error: unknown): {
   code: string | null;
   title: string;

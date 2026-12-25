@@ -6,6 +6,8 @@ export interface CourseSummary {
   sourceUrl?: string;
   /** Optional one-line summary, e.g. progress; not searched. */
   detail?: string;
+  /** Counts for progress bars; not searched. */
+  progress?: import("./api/courses").CourseProgress;
 }
 
 export const sections: readonly { id: string; label: string; description: string }[];

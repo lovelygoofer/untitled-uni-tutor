@@ -5,6 +5,8 @@ import { useEffect, useMemo, useState } from "react";
 import { EvaluationDetail, ModeBadge, shortId } from "@/components/evaluations/EvaluationDetail";
 import { EvaluationReviewPanel, FailureNote } from "@/components/evaluations/EvaluationReviewPanel";
 import { Button } from "@/components/ui/Button";
+import { Loading } from "@/components/ui/Loading";
+import { Notice } from "@/components/ui/Notice";
 import type { Submission } from "@/lib/api/courses";
 import {
   createEvaluation,
@@ -42,15 +44,15 @@ function ResultBanner({ result }: { result: AssignmentResult | null }) {
   const e = result.evaluation;
   const total = e ? validTotal(e) : null;
   if (result.status === "none" || !e) {
-    return <p className="text-xs text-stone-500">No evaluation counts as your result yet.</p>;
+    return <p className="text-xs text-muted">No evaluation counts as your result yet.</p>;
   }
   return (
-    <div
+    <Notice
       role="note"
       aria-label="Assignment result"
-      className={`rounded-lg px-3 py-2 text-xs ${result.status === "accepted" ? "bg-emerald-50 text-emerald-900" : "bg-stone-100 text-stone-700"}`}
+      tone={result.status === "accepted" ? "ok" : "neutral"}
     >
-      <p className="font-medium">
+      <p className="font-semibold">
         {result.status === "accepted"
           ? (result.label ?? "Accepted by you")
           : `Latest evaluation, ${reviewLabel(e.review_state).toLowerCase()} (not accepted)`}
@@ -59,7 +61,7 @@ function ResultBanner({ result }: { result: AssignmentResult | null }) {
         Attempt {e.attempt_number ?? "?"} · evaluation {shortId(e.id)} ·{" "}
         {total ? `${total.text} marks` : "no total"}
       </p>
-    </div>
+    </Notice>
   );
 }
 
@@ -74,33 +76,37 @@ function HistoryRow({
 }) {
   const total = validTotal(entry);
   return (
-    <li className="flex flex-wrap items-center gap-2 py-1.5 text-xs text-stone-700">
-      <span className="font-medium text-stone-900">Evaluation {shortId(entry.id)}</span>
-      <span>{new Date(entry.created_at).toLocaleString()}</span>
-      {entry.state === "failed" ? (
-        <ModeBadge evaluation={entry} />
-      ) : (
-        <>
+    <li className="grid items-center gap-x-4 gap-y-1.5 py-3 text-xs sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+      <div className="min-w-0">
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="font-semibold text-ink">Evaluation {shortId(entry.id)}</span>
           <ModeBadge evaluation={entry} />
-          <span>{total ? `${total.text} marks` : "no total"}</span>
-          <span className="rounded bg-white px-1.5 py-0.5 ring-1 ring-stone-200">
-            {reviewLabel(entry.review_state)}
-          </span>
-        </>
-      )}
-      {entry.is_latest ? <span className="text-stone-500">latest</span> : null}
-      {entry.supersedes_evaluation_id ? (
-        <span className="text-stone-500">
-          reassessment of {shortId(entry.supersedes_evaluation_id)}
+          {entry.state === "failed" ? null : (
+            <span className="text-muted">{reviewLabel(entry.review_state)}</span>
+          )}
+        </p>
+        <p className="mt-0.5 flex flex-wrap gap-x-3 text-muted">
+          <span>{new Date(entry.created_at).toLocaleString()}</span>
+          {entry.is_latest ? <span>latest</span> : null}
+          {entry.supersedes_evaluation_id ? (
+            <span>reassessment of {shortId(entry.supersedes_evaluation_id)}</span>
+          ) : null}
+        </p>
+        {entry.state === "failed" && entry.error?.message ? (
+          <p className="mt-0.5 break-words text-danger">{entry.error.message}</p>
+        ) : null}
+      </div>
+      {entry.state === "failed" ? (
+        <span />
+      ) : (
+        <span className="font-semibold text-ink tabular-nums">
+          {total ? `${total.text} marks` : "no total"}
         </span>
-      ) : null}
-      <Button aria-expanded={open} onClick={onOpen}>
+      )}
+      <Button className="justify-self-start" aria-expanded={open} onClick={onOpen}>
         {open ? "Close" : "Open"}
         <span className="sr-only"> evaluation {shortId(entry.id)}</span>
       </Button>
-      {entry.state === "failed" && entry.error?.message ? (
-        <span className="w-full break-words text-red-700">{entry.error.message}</span>
-      ) : null}
     </li>
   );
 }
@@ -132,17 +138,15 @@ function Compare({ options }: { options: ReturnType<typeof comparable> }) {
   const lt = left ? validTotal(left) : null;
   const rt = right ? validTotal(right) : null;
   return (
-    <details className="rounded-lg border border-stone-200 bg-white px-3 py-2">
-      <summary className="cursor-pointer text-xs font-medium text-stone-700">
-        Compare evaluations
-      </summary>
-      <div className="mt-2 flex flex-wrap gap-2 text-xs">
+    <details className="rounded-lg border border-line bg-surface px-4 py-3">
+      <summary className="text-xs font-semibold text-ink">Compare evaluations</summary>
+      <div className="mt-3 grid gap-3 text-xs sm:grid-cols-2">
         <label className="min-w-0">
-          <span className="block text-stone-500">Evaluation A</span>
+          <span className="block font-medium text-ink">Evaluation A</span>
           <select
             value={leftId}
             onChange={(e) => setLeftId(e.target.value)}
-            className="max-w-full rounded border border-stone-300 px-1 py-0.5"
+            className="control control-sm mt-1"
           >
             {options.map((o) => (
               <option key={o.id} value={o.id}>
@@ -152,11 +156,11 @@ function Compare({ options }: { options: ReturnType<typeof comparable> }) {
           </select>
         </label>
         <label className="min-w-0">
-          <span className="block text-stone-500">Evaluation B</span>
+          <span className="block font-medium text-ink">Evaluation B</span>
           <select
             value={rightId}
             onChange={(e) => setRightId(e.target.value)}
-            className="max-w-full rounded border border-stone-300 px-1 py-0.5"
+            className="control control-sm mt-1"
           >
             {options.map((o) => (
               <option key={o.id} value={o.id}>
@@ -168,36 +172,36 @@ function Compare({ options }: { options: ReturnType<typeof comparable> }) {
       </div>
       {error ? <FailureNote failure={error} label="Could not load an evaluation" /> : null}
       {left && right ? (
-        <div className="mt-2 overflow-x-auto">
+        <div className="mt-4 overflow-x-auto">
           <table className="w-full text-left text-xs" aria-label="Evaluation comparison">
-            <thead className="text-stone-500">
+            <thead className="border-b border-ink text-ink">
               <tr>
-                <th className="py-0.5 pr-2 font-normal">Item</th>
-                <th className="py-0.5 pr-2 font-normal">A</th>
-                <th className="py-0.5 pr-2 font-normal">B</th>
-                <th className="py-0.5 font-normal">A − B</th>
+                <th className="py-1.5 pr-4 font-semibold">Item</th>
+                <th className="py-1.5 pr-4 font-semibold">A</th>
+                <th className="py-1.5 pr-4 font-semibold">B</th>
+                <th className="py-1.5 font-semibold">A − B</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((r) => (
-                <tr key={r.key} className="border-t border-stone-100">
-                  <td className="py-0.5 pr-2">{r.key}</td>
-                  <td className="py-0.5 pr-2">
+                <tr key={r.key} className="border-t border-line">
+                  <td className="py-1.5 pr-4 tabular-nums">{r.key}</td>
+                  <td className="py-1.5 pr-4 tabular-nums">
                     {r.left ? [r.left.marks, r.left.verdict].filter(Boolean).join(" · ") : "—"}
                   </td>
-                  <td className="py-0.5 pr-2">
+                  <td className="py-1.5 pr-4 tabular-nums">
                     {r.right ? [r.right.marks, r.right.verdict].filter(Boolean).join(" · ") : "—"}
                   </td>
-                  <td className="py-0.5">
+                  <td className="py-1.5 tabular-nums">
                     {r.delta === null ? "" : r.delta > 0 ? `+${r.delta}` : String(r.delta)}
                   </td>
                 </tr>
               ))}
-              <tr className="border-t border-stone-300 font-medium">
-                <td className="py-0.5 pr-2">Total</td>
-                <td className="py-0.5 pr-2">{lt?.text ?? "not available"}</td>
-                <td className="py-0.5 pr-2">{rt?.text ?? "not available"}</td>
-                <td className="py-0.5">
+              <tr className="border-t-2 border-ink font-semibold text-ink">
+                <td className="py-1.5 pr-4 tabular-nums">Total</td>
+                <td className="py-1.5 pr-4 tabular-nums">{lt?.text ?? "not available"}</td>
+                <td className="py-1.5 pr-4 tabular-nums">{rt?.text ?? "not available"}</td>
+                <td className="py-1.5 tabular-nums">
                   {lt && rt && lt.max === rt.max
                     ? `${lt.total - rt.total > 0 ? "+" : ""}${Math.round((lt.total - rt.total) * 100) / 100}`
                     : ""}
@@ -207,9 +211,7 @@ function Compare({ options }: { options: ReturnType<typeof comparable> }) {
           </table>
         </div>
       ) : leftId && rightId ? (
-        <p role="status" className="mt-2 text-xs text-stone-500">
-          Loading evaluations…
-        </p>
+        <Loading label="Loading evaluations…" />
       ) : null}
     </details>
   );
@@ -227,13 +229,13 @@ function Reassess({
   const [reason, setReason] = useState("");
   return (
     <form
-      className="space-y-1 rounded-lg border border-stone-200 bg-white p-3"
+      className="space-y-2 rounded-lg border border-line p-4"
       onSubmit={async (e) => {
         e.preventDefault();
         if (await onRequest(reason)) setReason("");
       }}
     >
-      <label className="block text-xs text-stone-600">
+      <label className="block text-xs font-medium text-ink">
         <span className="block font-medium">Request a reassessment (optional reason)</span>
         <textarea
           value={reason}
@@ -241,10 +243,10 @@ function Reassess({
           rows={2}
           disabled={busy}
           onChange={(e) => setReason(e.target.value)}
-          className="mt-1 w-full rounded border border-stone-300 px-2 py-1 text-sm"
+          className="control mt-1 resize-y"
         />
       </label>
-      <p className="text-xs text-stone-500">
+      <p className="text-xs text-muted">
         A reassessment is a new evaluation of this attempt that records it supersedes{" "}
         {shortId(evaluation.id)}. This evaluation is kept unchanged.
       </p>
@@ -377,23 +379,20 @@ export function AssignmentEvaluations({
   const blocked = Boolean(pending) || disabled || Boolean(aiNotice);
 
   return (
-    <section
-      aria-label="AI-assisted evaluation"
-      className="mt-3 space-y-3 border-t border-stone-200 pt-3"
-    >
+    <section aria-label="AI-assisted evaluation" className="space-y-4 border-t-2 border-ink pt-2.5">
       <div>
-        <h4 className="text-sm font-semibold text-stone-900">AI-assisted evaluation</h4>
-        <p className="text-xs text-stone-500">
+        <h4 className="font-serif text-lg font-semibold text-ink">AI-assisted evaluation</h4>
+        <p className="text-xs text-muted">
           {NOT_OFFICIAL} Every evaluation is kept; new ones never replace earlier ones.
         </p>
       </div>
       <ResultBanner result={result} />
       {aiNotice ? (
-        <p role="note" className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+        <Notice tone="warning" role="note">
           Evaluation is unavailable: {aiNotice}
-        </p>
+        </Notice>
       ) : null}
-      <label className="block text-xs text-stone-600">
+      <label className="block text-xs font-medium text-ink">
         <span className="block">Note for the evaluator (optional, sent with the next request)</span>
         <textarea
           value={context}
@@ -401,13 +400,13 @@ export function AssignmentEvaluations({
           rows={2}
           disabled={Boolean(pending)}
           onChange={(e) => setContext(e.target.value)}
-          className="mt-1 w-full rounded border border-stone-300 bg-white px-2 py-1 text-xs"
+          className="control mt-1 resize-y"
         />
       </label>
       {notice ? (
-        <p role="status" className="text-xs text-emerald-800">
+        <Notice tone={/failed\.$/.test(notice) ? "warning" : "ok"} role="status">
           {notice}
-        </p>
+        </Notice>
       ) : null}
       {historyError ? (
         <div className="space-y-1">
@@ -422,16 +421,17 @@ export function AssignmentEvaluations({
           <section
             key={submission.id}
             aria-label={`Attempt ${submission.attempt_number} evaluations`}
-            className="rounded-lg border border-stone-200 bg-white p-3"
+            className="rounded-lg border border-line bg-surface px-4 py-3"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs font-semibold text-stone-800">
+              <p className="font-semibold text-ink">
                 Attempt {submission.attempt_number}
-                <span className="ml-1 font-normal text-stone-500">
+                <span className="ml-1.5 text-xs font-normal text-muted">
                   (submission {shortId(submission.id)})
                 </span>
               </p>
               <Button
+                variant={evaluations?.length ? "secondary" : "primary"}
                 disabled={blocked || extracting.length > 0}
                 aria-busy={pending === submission.id}
                 onClick={() => void evaluate(submission.id)}
@@ -444,13 +444,13 @@ export function AssignmentEvaluations({
               </Button>
             </div>
             {pending === submission.id ? (
-              <p role="status" className="mt-1 text-xs text-stone-600">
+              <p role="status" className="mt-1 text-xs text-body">
                 Evaluating attempt {submission.attempt_number}… Each question is graded separately;
                 this can take several minutes.
               </p>
             ) : null}
             {extracting.length ? (
-              <p role="status" className="mt-1 text-xs text-stone-600">
+              <p role="status" className="mt-1 text-xs text-body">
                 Waiting for text extraction ({extracting.join(", ")}). Evaluation can start when it
                 has finished.
               </p>
@@ -463,12 +463,10 @@ export function AssignmentEvaluations({
             ) : null}
             {evaluations === null ? (
               historyError ? null : (
-                <p role="status" className="mt-1 text-xs text-stone-500">
-                  Loading evaluations…
-                </p>
+                <Loading label="Loading evaluations…" />
               )
             ) : evaluations.length ? (
-              <ul className="mt-1 divide-y divide-stone-100">
+              <ul className="mt-2 divide-y divide-line border-t border-line">
                 {evaluations.map((entry) => (
                   <HistoryRow
                     key={entry.id}
@@ -479,7 +477,7 @@ export function AssignmentEvaluations({
                 ))}
               </ul>
             ) : (
-              <p className="mt-1 text-xs text-stone-500">Not evaluated yet.</p>
+              <p className="mt-1 text-xs text-muted">Not evaluated yet.</p>
             )}
           </section>
         );
@@ -488,14 +486,12 @@ export function AssignmentEvaluations({
       {openId ? (
         <section
           aria-label={`Evaluation ${shortId(openId)}`}
-          className="space-y-3 rounded-lg border border-stone-300 bg-white p-3"
+          className="space-y-5 rounded-lg border border-t-4 border-edge border-t-info bg-surface p-4 sm:p-5"
         >
           {openError ? (
             <FailureNote failure={openError} label="The evaluation could not be loaded" />
           ) : !opened ? (
-            <p role="status" className="text-xs text-stone-500">
-              Loading evaluation…
-            </p>
+            <Loading label="Loading evaluation…" />
           ) : (
             <>
               <EvaluationDetail

@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
   addSummary,
   aiTaskNotice,
+  aiTaskRows,
   citationSegments,
   classifyAnswer,
   inlineSpans,
@@ -198,4 +199,32 @@ test("AI text becomes headings, lists and paragraphs, never HTML", () => {
 test("a timed-out AI request advises checking history before retrying", () => {
   const error = Object.assign(new Error("Timed out"), { code: "timeout" });
   assert.match(studyError(error).title, /Check saved history/);
+});
+
+test("the AI settings list shows only configured facts from the backend", () => {
+  assert.deepEqual(aiTaskRows(null), []);
+  const rows = aiTaskRows({
+    ready: false,
+    allow_external: false,
+    tasks: {
+      course_qa: { provider: "p", model: "m", external: true, ready: true, problem: null },
+      course_summary: {
+        provider: null,
+        model: null,
+        external: false,
+        ready: false,
+        problem: "not_configured",
+      },
+      internal_task: { provider: "p", model: "m", external: false, ready: true, problem: null },
+    },
+  });
+  assert.deepEqual(
+    rows.map((r) => [r.label, r.ready, r.model, r.where]),
+    [
+      ["Resource summaries", false, "No provider chosen", null],
+      ["Course questions", true, "p · m", "Sends text to an external AI provider"],
+    ],
+  );
+  assert.match(rows[0].problem, /No AI provider is configured/);
+  assert.equal(rows[1].problem, null);
 });

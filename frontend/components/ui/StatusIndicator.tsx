@@ -1,17 +1,11 @@
-export type StatusTone = "ok" | "warning" | "error" | "neutral";
+export type StatusTone = "ok" | "warning" | "error" | "neutral" | "info";
 
 const pillClass: Record<StatusTone, string> = {
-  ok: "bg-emerald-50 text-emerald-800 ring-emerald-600/15",
-  warning: "bg-amber-50 text-amber-900 ring-amber-600/20",
-  error: "bg-red-50 text-red-800 ring-red-600/15",
-  neutral: "bg-stone-100 text-stone-600 ring-stone-500/10",
-};
-
-const dotClass: Record<StatusTone, string> = {
-  ok: "bg-emerald-500",
-  warning: "bg-amber-500",
-  error: "bg-red-500",
-  neutral: "bg-stone-400",
+  ok: "bg-ok-soft text-ok",
+  warning: "bg-warn-soft text-warn",
+  error: "bg-danger-soft text-danger",
+  neutral: "bg-sunken text-body",
+  info: "bg-info-soft text-info",
 };
 
 interface StatusIndicatorProps {
@@ -19,13 +13,13 @@ interface StatusIndicatorProps {
   label: string;
 }
 
-/** A coloured pill with a text label (the label carries the meaning, not the colour). */
+/** A coloured tag with a text label (the label carries the meaning, not the colour). */
 export function StatusIndicator({ tone, label }: StatusIndicatorProps) {
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${pillClass[tone]}`}
+      className={`inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-2xs font-semibold ${pillClass[tone]}`}
     >
-      <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${dotClass[tone]}`} />
+      <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-current" />
       {label}
     </span>
   );

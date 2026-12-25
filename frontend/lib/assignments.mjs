@@ -12,6 +12,24 @@ export function displayDeadline(value) {
   return time === null ? (value ? "Invalid deadline" : "Not set") : new Date(time).toISOString();
 }
 
+const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+
+/**
+ * A calendar date (YYYY-MM-DD) in words, e.g. "4 Mar 2027". The month is a word so day
+ * and month cannot be confused, and the text is the same in every locale and time zone.
+ */
+export function formatDay(value) {
+  const [, year, month, day] = /^(\d{4})-(\d{2})-(\d{2})/.exec(value ?? "") ?? [];
+  const name = MONTHS[Number(month) - 1];
+  return name ? `${Number(day)} ${name} ${year}` : (value ?? "");
+}
+
+/** An instant for reading, always in UTC: "4 Mar 2027, 17:30 UTC" (#47). */
+export function formatDeadline(value) {
+  const iso = displayDeadline(value);
+  return iso.endsWith("Z") ? `${formatDay(iso)}, ${iso.slice(11, 16)} UTC` : iso;
+}
+
 export function filterAssignments(rows, course, status) {
   return rows
     .filter(
@@ -38,6 +56,18 @@ export function scheduledAssignments(rows, now) {
   return rows
     .filter((row) => ["Overdue", "Upcoming"].includes(deadlineState(row, now)))
     .sort((a, b) => deadlineTime(a.personal_deadline) - deadlineTime(b.personal_deadline));
+}
+
+/**
+ * Work to come back to: started first, then the most recently finished. Built only from
+ * the status and completion time the backend records.
+ */
+export function recentWork(rows, limit = 5) {
+  const started = rows.filter((row) => row.completion_status === "in_progress");
+  const finished = rows
+    .filter((row) => row.completion_status === "completed" && deadlineTime(row.completed_at))
+    .sort((a, b) => deadlineTime(b.completed_at) - deadlineTime(a.completed_at));
+  return [...started, ...finished].slice(0, limit);
 }
 
 /** Assignments by deadline state, in this order; empty groups are left out (#47). */

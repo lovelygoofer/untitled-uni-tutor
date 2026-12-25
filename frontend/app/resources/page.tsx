@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import Link from "next/link";
+import { ResourceIndex } from "@/components/courses/ResourceIndex";
 import { PageHeader } from "@/components/ui/PageHeader";
 
 export const metadata: Metadata = { title: "Resources" };
@@ -10,15 +10,9 @@ export default function ResourcesPage() {
     <>
       <PageHeader
         title="Resources"
-        description="Lecture notes, readings, videos and other course materials."
+        description="Lecture notes, readings, videos and other materials, course by course. A combined index across courses is not implemented yet."
       />
-      <p>
-        Resources are available within each course. A combined resource index is not implemented
-        yet.
-      </p>
-      <Link href="/courses" className="underline">
-        Browse course resources
-      </Link>
+      <ResourceIndex />
     </>
   );
 }

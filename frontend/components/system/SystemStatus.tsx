@@ -84,6 +84,7 @@ export function SystemStatus() {
       title="System status"
       icon="server"
       headingId="system-status-heading"
+      variant="open"
       action={
         <Button onClick={retry} disabled={state.kind === "loading"}>
           <Icon
@@ -94,28 +95,20 @@ export function SystemStatus() {
         </Button>
       }
     >
-      <dl
-        className="divide-y divide-stone-100"
-        aria-live="polite"
-        aria-busy={state.kind === "loading"}
-      >
+      <dl className="divide-y divide-line" aria-live="polite" aria-busy={state.kind === "loading"}>
         {rows.map((row) => (
           <div key={row.label} className="py-2.5 first:pt-0">
             <div className="flex items-center justify-between gap-4">
-              <dt className="text-sm text-stone-500">{row.label}</dt>
+              <dt className="text-xs text-muted">{row.label}</dt>
               <dd>
                 <StatusIndicator tone={row.tone} label={row.value} />
               </dd>
             </div>
-            {row.note ? (
-              <p className="mt-1.5 text-xs leading-relaxed break-words text-stone-500">
-                {row.note}
-              </p>
-            ) : null}
+            {row.note ? <p className="mt-1.5 text-xs break-words text-muted">{row.note}</p> : null}
           </div>
         ))}
       </dl>
-      <p className="mt-2 border-t border-stone-100 pt-3 font-mono text-[11px] break-all text-stone-400">
+      <p className="border-t border-line pt-2.5 font-mono text-2xs break-all text-muted">
         {footer}
       </p>
     </Panel>

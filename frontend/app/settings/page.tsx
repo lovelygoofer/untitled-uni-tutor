@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { AiConfiguration } from "@/components/system/AiConfiguration";
 import { SystemStatus } from "@/components/system/SystemStatus";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
@@ -12,23 +13,26 @@ export default function SettingsPage() {
     <>
       <PageHeader
         title="Settings"
-        description="Application configuration. Settings become editable here as features are added."
+        description="How this installation is set up. These values are read from its configuration files and cannot be edited here yet."
       />
-      <div className="grid items-start gap-6 lg:grid-cols-2">
-        <Panel title="Connection" icon="link" headingId="connection-heading">
-          <dl className="space-y-1.5 text-sm">
-            <dt className="text-stone-500">Backend URL</dt>
-            <dd className="rounded-lg bg-stone-50 px-3 py-2 font-mono text-[13px] break-all text-stone-800 ring-1 ring-stone-200/70 ring-inset">
-              {API_BASE_URL || "This window's own address (desktop app)"}
-            </dd>
-          </dl>
-          <p className="mt-3 text-xs text-stone-500">
-            {API_BASE_URL
-              ? "Set by NEXT_PUBLIC_API_BASE_URL in frontend/.env.local. Restart the frontend after changing it."
-              : "The desktop app starts its own local backend on this computer and serves the app from it."}
-          </p>
-        </Panel>
-        <SystemStatus />
+      <div className="grid items-start gap-8 xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <AiConfiguration />
+        <div className="grid items-start gap-8 md:grid-cols-2 xl:grid-cols-1">
+          <SystemStatus />
+          <Panel title="Connection" icon="link" headingId="connection-heading" variant="open">
+            <dl className="space-y-1.5">
+              <dt className="text-xs text-muted">Backend URL</dt>
+              <dd className="rounded-lg border border-line bg-surface px-3 py-2 font-mono text-xs break-all text-ink">
+                {API_BASE_URL || "This window's own address (desktop app)"}
+              </dd>
+            </dl>
+            <p className="mt-3 text-xs text-muted">
+              {API_BASE_URL
+                ? "Set by NEXT_PUBLIC_API_BASE_URL in frontend/.env.local. Restart the frontend after changing it."
+                : "The desktop app starts its own local backend on this computer and serves the app from it."}
+            </p>
+          </Panel>
+        </div>
       </div>
     </>
   );

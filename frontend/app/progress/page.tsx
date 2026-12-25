@@ -12,7 +12,7 @@ export default function ProgressPage() {
         title="Academic Progress"
         description="Completion and personal deadlines for your courses."
       />
-      <StudyOverview />
+      <StudyOverview view="progress" />
     </>
   );
 }

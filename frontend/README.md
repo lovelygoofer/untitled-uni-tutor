@@ -8,8 +8,8 @@ Setup and run instructions are in the [repository README](../README.md).
 
 - `app/` – routes (one folder per page) and the root layout.
 - `components/layout/` – the application shell and sidebar.
-- `components/ui/` – small reusable building blocks (panels, empty states, status indicators).
-- `components/system/` – the system-status panel.
+- `components/ui/` – shared building blocks (buttons, panels, notices, loading and empty states). See [DESIGN.md](DESIGN.md) for the visual language.
+- `components/system/` – system status and the read-only AI configuration in Settings.
 - `lib/api/` – the central API client (`client.ts`) and typed endpoint helpers.
 - `lib/hooks/` – React hooks.
 

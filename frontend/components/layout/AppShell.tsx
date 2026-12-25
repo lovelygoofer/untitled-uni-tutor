@@ -6,40 +6,42 @@ import { SidebarNav, SidebarNavFallback } from "@/components/layout/SidebarNav";
 import { APP_NAME } from "@/lib/config";
 
 /**
- * Page frame: a persistent sidebar on wide screens, a top bar on narrow ones,
- * and the main content area.
+ * Page frame: the "board" with the navigation beside the page on wide screens and
+ * above it on narrow ones, and the main content area.
  */
 export function AppShell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex min-h-screen flex-col md:flex-row">
-      <aside className="border-b border-stone-200 bg-white/80 backdrop-blur md:sticky md:top-0 md:h-screen md:w-64 md:shrink-0 md:border-r md:border-b-0">
-        <div className="flex h-full flex-col gap-3 px-4 py-3 md:gap-8 md:px-4 md:py-6">
+    <div className="flex min-h-screen flex-col lg:flex-row">
+      <aside className="bg-board text-chalk [--focus:var(--color-mark)] lg:sticky lg:top-0 lg:h-screen lg:w-60 lg:shrink-0 lg:overflow-y-auto">
+        <div className="flex min-h-full flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3 lg:flex-col lg:flex-nowrap lg:items-stretch lg:gap-7 lg:px-3 lg:py-6">
           <Link
             href="/"
-            className="flex items-center gap-2.5 rounded-lg px-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-900"
+            className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg lg:flex-none lg:px-2"
           >
             <span
               aria-hidden="true"
-              className="grid size-8 shrink-0 place-items-center rounded-lg bg-stone-900 font-serif text-lg text-stone-50 shadow-sm"
+              className="grid size-8 shrink-0 place-items-center border-b-[3px] border-mark font-serif text-2xl leading-none"
             >
               U
             </span>
-            <span className="font-serif text-lg leading-tight text-stone-900">{APP_NAME}</span>
+            <span className="font-serif text-lg leading-tight">{APP_NAME}</span>
           </Link>
-          {/* usePathname may suspend on pages with dynamic segments (Cache Components). */}
-          <Suspense fallback={<SidebarNavFallback />}>
-            <SidebarNav />
-          </Suspense>
-          <div className="space-y-2 md:mt-auto">
+          <div className="order-last w-full lg:order-none">
+            {/* usePathname may suspend on pages with dynamic segments (Cache Components). */}
+            <Suspense fallback={<SidebarNavFallback />}>
+              <SidebarNav />
+            </Suspense>
+          </div>
+          <div className="space-y-2 lg:mt-auto lg:px-2">
             <ConnectivityIndicator />
-            <p className="hidden px-1 text-xs leading-relaxed text-stone-400 md:block">
+            <p className="hidden text-2xs text-chalk-muted lg:block">
               Runs locally. Your courses and records stay on this computer.
             </p>
           </div>
         </div>
       </aside>
       <main className="min-w-0 flex-1">
-        <div className="w-full max-w-6xl px-4 py-8 md:px-10 md:py-12">{children}</div>
+        <div className="mx-auto w-full max-w-6xl px-4 py-7 sm:px-8 lg:py-10">{children}</div>
       </main>
     </div>
   );

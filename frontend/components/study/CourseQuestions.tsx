@@ -4,6 +4,8 @@ import { Fragment, useId, useMemo, useRef, useState } from "react";
 
 import { ResourceAccess } from "@/components/courses/ResourceAccess";
 import { Button } from "@/components/ui/Button";
+import { Loading } from "@/components/ui/Loading";
+import { Notice } from "@/components/ui/Notice";
 import { Panel } from "@/components/ui/Panel";
 import type { Resource } from "@/lib/api/courses";
 import { askCourse, type CourseAnswer } from "@/lib/api/study";
@@ -27,14 +29,14 @@ interface Entry {
 
 function Citations({ entry, ids }: { entry: Entry; ids: string[] }) {
   return (
-    <sup className="mx-0.5 text-[0.7rem]">
+    <sup className="mx-0.5 font-sans text-2xs">
       [
       {ids.map((id, i) => (
         <Fragment key={id}>
           {i ? ", " : ""}
           <a
             href={`#${sourceAnchor(entry.id, id)}`}
-            className="font-medium text-stone-900 underline"
+            className="font-semibold text-info underline"
             aria-label={`Source ${id}`}
           >
             {id}
@@ -48,7 +50,7 @@ function Citations({ entry, ids }: { entry: Entry; ids: string[] }) {
 
 function Answer({ entry, response }: { entry: Entry; response: CourseAnswer }) {
   return (
-    <p className="text-sm leading-relaxed break-words whitespace-pre-line text-stone-800">
+    <p className="reading break-words whitespace-pre-line text-ink">
       {citationSegments(response.answer ?? "", response.sources).map((segment, i) =>
         segment.type === "cite" ? (
           <Citations key={i} entry={entry} ids={segment.ids} />
@@ -70,31 +72,38 @@ function Sources({
   resources: Map<string, Resource>;
 }) {
   return (
-    <ol className="mt-3 space-y-2" aria-label="Cited course sources">
+    <ol
+      className="mt-5 divide-y divide-line border-y border-line"
+      aria-label="Cited course sources"
+    >
       {response.sources.map((source) => {
         const resource = resources.get(source.resource_id);
         return (
           <li
             key={source.id}
             id={sourceAnchor(entry.id, source.id)}
-            className="scroll-mt-6 rounded-lg border border-stone-200 bg-stone-50 p-3 text-xs target:border-stone-500"
+            className="grid scroll-mt-6 grid-cols-[2rem_minmax(0,1fr)] gap-x-3 px-1 py-3 text-xs target:bg-info-soft"
           >
-            <p className="font-medium break-words text-stone-800">
-              <span className="mr-1 rounded bg-stone-200 px-1 py-0.5 text-stone-700">
-                {source.id}
-              </span>
+            <span className="grid size-7 place-items-center rounded-lg bg-info-soft text-2xs font-semibold text-info">
+              {source.id}
+            </span>
+            <div className="min-w-0 break-words">
               {resource ? (
-                <ResourceAccess resource={resource} label={source.resource_title} />
+                <ResourceAccess resource={resource} label={source.resource_title}>
+                  {source.location.label ? <span>{source.location.label}</span> : null}
+                </ResourceAccess>
               ) : (
-                <span>{source.resource_title}</span>
+                <>
+                  <span className="font-medium text-ink">{source.resource_title}</span>
+                  {source.location.label ? (
+                    <span className="block text-muted">{source.location.label}</span>
+                  ) : null}
+                </>
               )}
-              {source.location.label ? (
-                <span className="ml-1 font-normal text-stone-500">· {source.location.label}</span>
-              ) : null}
-            </p>
-            <blockquote className="mt-1 border-l-2 border-stone-300 pl-2 break-words text-stone-600">
-              {source.excerpt}
-            </blockquote>
+              <blockquote className="mt-2 border-l-[3px] border-line pl-3 font-serif text-sm text-body">
+                {source.excerpt}
+              </blockquote>
+            </div>
           </li>
         );
       })}
@@ -107,46 +116,42 @@ function EntryView({ entry, resources }: { entry: Entry; resources: Map<string, 
   const verdict = response ? classifyAnswer(response) : null;
   const tokens = formatTokens(response?.usage);
   return (
-    <li className="rounded-xl border border-stone-200 bg-white p-4">
-      <p className="text-xs font-medium tracking-wide text-stone-500 uppercase">Question</p>
-      <p className="mt-0.5 text-sm break-words whitespace-pre-line text-stone-900">
+    <li className="rounded-lg border border-line bg-surface px-4 py-4 sm:px-5">
+      <p className="text-xs font-semibold text-muted">Question</p>
+      <p className="mt-0.5 font-serif text-xl leading-snug break-words whitespace-pre-line text-ink">
         {entry.question}
       </p>
-      <div className="mt-3">
+      <div className="mt-4">
         {!response && !failure ? (
-          <p role="status" className="text-sm text-stone-500">
-            Searching this course&apos;s materials and drafting an answer…
-          </p>
+          <Loading label="Searching this course's materials and drafting an answer…" lines={2} />
         ) : null}
         {failure ? (
-          <div role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-800">
+          <Notice tone="error" role="alert">
             <p className="font-medium">No answer: {failure.title}</p>
             {failure.message ? <p className="mt-0.5 break-words">{failure.message}</p> : null}
-          </div>
+          </Notice>
         ) : null}
         {response && verdict?.kind === "answered" ? (
           <>
-            <p className="mb-1 text-xs font-medium tracking-wide text-emerald-800 uppercase">
-              Answer from course materials
-            </p>
+            <p className="mb-1.5 text-xs font-semibold text-ok">Answer from course materials</p>
             <Answer entry={entry} response={response} />
             <Sources entry={entry} response={response} resources={resources} />
           </>
         ) : null}
         {response && verdict?.kind === "insufficient" ? (
-          <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          <Notice tone="warning">
             <p className="font-medium">Not enough evidence in this course to answer.</p>
             <p className="mt-0.5 text-xs">{verdict.message}</p>
-          </div>
+          </Notice>
         ) : null}
         {response && verdict?.kind === "invalid" ? (
-          <div role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-800">
+          <Notice tone="error" role="alert">
             {verdict.message}
-          </div>
+          </Notice>
         ) : null}
       </div>
       {response ? (
-        <p className="mt-3 border-t border-stone-100 pt-2 text-xs break-words text-stone-500">
+        <p className="mt-4 text-2xs break-words text-muted">
           Searched {response.resources_searched} resource
           {response.resources_searched === 1 ? "" : "s"} with text
           {response.resources_without_text
@@ -215,9 +220,9 @@ export function CourseQuestions({
 
   return (
     <div className="space-y-4">
-      <Panel title="Ask about this course" icon="courses">
+      <Panel title="Ask about this course" icon="ask">
         <form onSubmit={ask} className="space-y-2">
-          <label htmlFor={fieldId} className="block text-xs text-stone-600">
+          <label htmlFor={fieldId} className="block text-xs text-muted">
             Questions are answered only from this course&apos;s saved and extracted materials, with
             citations. Answers are not saved.
           </label>
@@ -229,14 +234,16 @@ export function CourseQuestions({
             rows={3}
             maxLength={MAX_QUESTION_CHARS}
             placeholder="e.g. What is the base case of a recursive function?"
-            className="w-full resize-y rounded-lg border border-stone-300 px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-stone-900"
+            className="control resize-y"
           />
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs text-stone-500">
+            <span className="text-xs text-muted">
               {question.length}/{MAX_QUESTION_CHARS}
             </span>
             <Button
               type="submit"
+              variant="primary"
+              size="md"
               disabled={pending || !trimmed || Boolean(aiNotice)}
               aria-busy={pending}
             >
@@ -244,20 +251,20 @@ export function CourseQuestions({
             </Button>
           </div>
           {aiNotice ? (
-            <p role="note" className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            <Notice tone="warning" role="note">
               Course Q&amp;A is unavailable: {aiNotice}
-            </p>
+            </Notice>
           ) : null}
         </form>
       </Panel>
       {visible.length ? (
-        <ol className="space-y-3" aria-label="Questions asked in this session">
+        <ol className="space-y-5" aria-label="Questions asked in this session">
           {visible.map((entry) => (
             <EntryView key={entry.id} entry={entry} resources={byId} />
           ))}
         </ol>
       ) : (
-        <p className="text-sm text-stone-500">
+        <p className="text-muted">
           No questions yet. Ask about anything covered by this course&apos;s materials.
         </p>
       )}

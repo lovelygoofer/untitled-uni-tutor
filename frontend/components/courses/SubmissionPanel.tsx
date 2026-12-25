@@ -4,6 +4,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { AssignmentEvaluations } from "@/components/evaluations/AssignmentEvaluations";
 import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
+import { Loading } from "@/components/ui/Loading";
+import { Notice } from "@/components/ui/Notice";
 import { useKeepFocus } from "@/components/ui/useKeepFocus";
 import { errorMessage } from "@/lib/api/client";
 import {
@@ -78,62 +81,75 @@ function FileRow({
   }
 
   return (
-    <li className="py-1.5 text-sm">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="max-w-full min-w-0 font-medium break-all text-stone-800">
-          {file.original_filename}
-        </span>
-        <span className="text-xs text-stone-500">
-          {formatBytes(file.size_bytes)} ·{" "}
-          {EXTRACTION_LABEL[file.extraction_status] ?? file.extraction_status}
-        </span>
-        {file.extraction_id ? (
-          <button
-            type="button"
-            className="text-xs text-stone-500 underline"
-            disabled={textLoading}
-            aria-label={`Show extracted text for ${file.original_filename}`}
-            onClick={showText}
-          >
-            Show text
-          </button>
+    <li className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-2.5 py-2.5">
+      <Icon name="notes" className="mt-0.5 size-4.5 text-brand" />
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="max-w-full min-w-0 font-medium break-all text-ink">
+            {file.original_filename}
+          </span>
+          <span className="text-xs text-muted">
+            {formatBytes(file.size_bytes)} ·{" "}
+            {EXTRACTION_LABEL[file.extraction_status] ?? file.extraction_status}
+          </span>
+          <span className="flex flex-wrap items-center gap-3 text-xs sm:ml-auto">
+            {file.extraction_id ? (
+              <button
+                type="button"
+                className="link"
+                disabled={textLoading}
+                aria-label={`Show extracted text for ${file.original_filename}`}
+                onClick={showText}
+              >
+                Show text
+              </button>
+            ) : null}
+            {(file.extraction_retryable ??
+            ["interrupted", "failed"].includes(file.extraction_status)) ? (
+              <button
+                type="button"
+                className="link"
+                disabled={disabled}
+                aria-label={`Retry extraction for ${file.original_filename}`}
+                onClick={() => onRetry(file.id)}
+              >
+                Retry extraction
+              </button>
+            ) : null}
+            {editable ? (
+              <button
+                type="button"
+                className="link text-danger! hover:text-danger!"
+                disabled={disabled}
+                aria-label={`Remove ${file.original_filename}`}
+                onClick={() => onRemove(file.id)}
+              >
+                Remove
+              </button>
+            ) : null}
+          </span>
+        </div>
+        {file.extraction_error?.message ? (
+          <p className="mt-1 text-xs text-warn">
+            <span>The file is saved.</span> Reading its text:{" "}
+            <span>{file.extraction_error.message}</span>
+          </p>
         ) : null}
-        {(file.extraction_retryable ??
-        ["interrupted", "failed"].includes(file.extraction_status)) ? (
-          <button
-            type="button"
-            className="text-xs text-stone-700 underline"
-            disabled={disabled}
-            aria-label={`Retry extraction for ${file.original_filename}`}
-            onClick={() => onRetry(file.id)}
-          >
-            Retry extraction
-          </button>
+        {textLoading ? <Loading label="Loading extracted text…" /> : null}
+        {textError ? (
+          <Notice tone="error" role="alert" className="mt-2">
+            {textError}
+          </Notice>
         ) : null}
-        {editable ? (
-          <button
-            type="button"
-            className="text-xs text-red-700 underline"
-            disabled={disabled}
-            aria-label={`Remove ${file.original_filename}`}
-            onClick={() => onRemove(file.id)}
+        {text ? (
+          <pre
+            tabIndex={0}
+            className="mt-2 max-h-56 overflow-auto rounded-lg border border-line bg-sunken p-3 font-mono text-xs break-all whitespace-pre-wrap text-body"
           >
-            Remove
-          </button>
+            {text}
+          </pre>
         ) : null}
       </div>
-      {file.extraction_error?.message ? (
-        <p className="text-xs text-amber-800">
-          The file is saved. Reading its text: {file.extraction_error.message}
-        </p>
-      ) : null}
-      {textLoading ? <p role="status">Loading extracted text…</p> : null}
-      {textError ? <p role="alert">{textError}</p> : null}
-      {text ? (
-        <pre className="mt-1 max-h-48 overflow-auto rounded bg-white p-2 text-xs break-all whitespace-pre-wrap text-stone-700 ring-1 ring-stone-200">
-          {text}
-        </pre>
-      ) : null}
     </li>
   );
 }
@@ -238,6 +254,8 @@ function AssignmentSubmissionPanel({
   }, [pollAgain, submissions, busy, reading, reloadKey, loadError]);
 
   const draft = submissions?.find((s) => s.status === "draft") ?? null;
+  /** Whether files and typed answers can be added right now. */
+  const filesReady = !busy && !reading && !disabled && writingReady && submissions !== null;
   const past = submissions?.filter((s) => s.status !== "draft") ?? [];
 
   /** `done` is announced to screen readers once the action has succeeded. */
@@ -291,170 +309,196 @@ function AssignmentSubmissionPanel({
       role="group"
       aria-label="Submissions"
       tabIndex={-1}
-      className="mt-3 max-w-full min-w-0 rounded-lg bg-stone-50 p-3"
+      className="mt-4 max-w-full min-w-0 space-y-6 rounded-lg border border-line bg-paper p-4 sm:p-5"
     >
-      <p className="text-xs font-semibold text-stone-700">
-        {draft ? `Attempt ${draft.attempt_number} (draft)` : "Submit your work"}
-      </p>
-      {draft?.files.length ? (
-        <ul className="mt-1 divide-y divide-stone-200">
-          {draft.files.map((f) => (
-            <FileRow
-              key={f.id}
-              file={f}
-              editable
-              disabled={busy || reading || disabled}
-              onRemove={(id) => void run(() => removeSubmissionFile(id), "File removed.")}
-              onRetry={(id) =>
-                void run(() => retrySubmissionExtraction(id), "Extraction restarted.")
-              }
-            />
-          ))}
-        </ul>
-      ) : null}
-      <div className="mt-2 flex flex-wrap items-center gap-3">
-        <label className="cursor-pointer rounded px-2 py-1 text-xs font-medium text-stone-700 underline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-stone-900">
-          Add files (PDF, Word, images, text)
-          <input
-            type="file"
-            multiple
-            className="sr-only"
-            disabled={busy || reading || disabled || !writingReady || submissions === null}
-            onChange={(e) => {
-              if (withinLimits(e.target.files)) onFiles(e.target.files);
-              e.target.value = "";
-            }}
-          />
-        </label>
-      </div>
-      <p className="text-xs text-stone-600">
-        {limits === undefined ? "Checking upload limits…" : uploadLimitText(limits)}
-      </p>
-      <label className="mt-2 block text-xs text-stone-600">
-        <span className="block">Or type your answer (Markdown, LaTeX allowed)</span>
-        <textarea
-          // Not while reading: extraction is polled, and typing must not be interrupted.
-          disabled={busy || disabled || !writingReady || submissions === null}
-          value={typed}
-          onChange={(e) => changeWriting(e.target.value)}
-          rows={3}
-          className="mt-1 w-full rounded border border-stone-300 bg-white px-2 py-1 font-mono text-xs"
-        />
-      </label>
-      <div className="mt-2 flex flex-wrap gap-2">
-        <Button
-          disabled={
-            busy || reading || disabled || !writingReady || submissions === null || !typed.trim()
-          }
-          onClick={() =>
-            void run(async () => {
-              const d = await ensureDraft();
-              await addTypedAnswer(d.id, typed);
-              changeWriting("");
-            }, "Answer added.")
-          }
-        >
-          Add typed answer
-        </Button>
-        {draft ? (
-          <Button
-            disabled={
-              busy || reading || disabled || !writingReady || !canSubmitAttempt(draft, typed)
-            }
-            onClick={() =>
-              void run(async () => {
-                await submitLoadedAttempt(draft, typed, submitSubmission, onSubmitted);
-              }, `Attempt ${draft.attempt_number} submitted.`)
-            }
-          >
-            Submit attempt {draft.attempt_number}
-          </Button>
+      <section className="space-y-4">
+        <h3 className="font-serif text-lg font-semibold text-ink">
+          {draft ? `Attempt ${draft.attempt_number} (draft)` : "Submit your work"}
+        </h3>
+        {draft?.files.length ? (
+          <ul className="divide-y divide-line rounded-lg border border-line bg-surface px-3">
+            {draft.files.map((f) => (
+              <FileRow
+                key={f.id}
+                file={f}
+                editable
+                disabled={busy || reading || disabled}
+                onRemove={(id) => void run(() => removeSubmissionFile(id), "File removed.")}
+                onRetry={(id) =>
+                  void run(() => retrySubmissionExtraction(id), "Extraction restarted.")
+                }
+              />
+            ))}
+          </ul>
         ) : null}
-        <span role="status" className="text-xs text-stone-600">
-          {busy ? "Working…" : message}
-        </span>
-      </div>
-      {typed.trim() ? (
-        <div role="status" className="text-xs text-stone-700">
-          Unadded answer: add it before submitting, or explicitly discard it.{" "}
-          {writingReady
-            ? "Writing is kept in this browser tab across reloads."
-            : "Writing could not be saved. Copy it before leaving."}
+        <div className="grid gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+          <div className="flex flex-col">
+            <label
+              className={`flex flex-1 flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed px-3 py-5 text-center text-xs font-medium transition-colors focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-brand ${filesReady ? "cursor-pointer border-edge bg-surface text-brand hover:border-brand hover:bg-brand-soft" : "cursor-not-allowed border-line bg-sunken text-muted"}`}
+            >
+              <Icon name="upload" className="size-5" />
+              Add files (PDF, Word, images, text)
+              <input
+                type="file"
+                multiple
+                className="sr-only"
+                disabled={!filesReady}
+                onChange={(e) => {
+                  if (withinLimits(e.target.files)) onFiles(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+            <p className="mt-1.5 text-xs text-muted">
+              {limits === undefined ? "Checking upload limits…" : uploadLimitText(limits)}
+            </p>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-ink">
+              <span className="block">Or type your answer (Markdown, LaTeX allowed)</span>
+              <textarea
+                // Not while reading: extraction is polled, and typing must not be interrupted.
+                disabled={busy || disabled || !writingReady || submissions === null}
+                value={typed}
+                onChange={(e) => changeWriting(e.target.value)}
+                rows={5}
+                className="control mt-1 resize-y font-mono text-xs"
+              />
+            </label>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <Button
+                disabled={!filesReady || !typed.trim()}
+                onClick={() =>
+                  void run(async () => {
+                    const d = await ensureDraft();
+                    await addTypedAnswer(d.id, typed);
+                    changeWriting("");
+                  }, "Answer added.")
+                }
+              >
+                Add typed answer
+              </Button>
+              {typed.trim() ? (
+                <Button
+                  variant="danger"
+                  disabled={busy || disabled}
+                  onClick={() => {
+                    if (window.confirm("Discard the unadded typed answer?")) changeWriting("");
+                  }}
+                >
+                  Discard unadded answer
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        </div>
+        {typed.trim() ? (
+          <Notice tone="warning" role="status">
+            Unadded answer: add it before submitting, or explicitly discard it.{" "}
+            {writingReady
+              ? "Writing is kept in this browser tab across reloads."
+              : "Writing could not be saved. Copy it before leaving."}
+          </Notice>
+        ) : null}
+        {writing.error ? (
+          <Notice tone="error" role="alert">
+            <p>
+              Writing storage unavailable: {writing.error}. Copy any visible answer before leaving.
+            </p>
+            <Button
+              className="mt-2"
+              onClick={() =>
+                setWriting(
+                  writing.initialized
+                    ? writeEditor(() => window.sessionStorage, assignmentId, writing, typed)
+                    : initializeWriting(() => window.sessionStorage, assignmentId),
+                )
+              }
+            >
+              Retry writing storage
+            </Button>
+          </Notice>
+        ) : null}
+        <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
+          {draft ? (
+            <>
+              <Button
+                variant="primary"
+                size="md"
+                disabled={
+                  busy || reading || disabled || !writingReady || !canSubmitAttempt(draft, typed)
+                }
+                onClick={() =>
+                  void run(async () => {
+                    await submitLoadedAttempt(draft, typed, submitSubmission, onSubmitted);
+                  }, `Attempt ${draft.attempt_number} submitted.`)
+                }
+              >
+                Submit attempt {draft.attempt_number}
+              </Button>
+              <Button
+                variant="danger"
+                disabled={busy || reading || disabled || !writingReady || Boolean(typed.trim())}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      "Discard this draft and its attached files? Submitted attempts are not affected.",
+                    )
+                  ) {
+                    void run(async () => {
+                      await discardAndReload(draft.id, discardSubmissionDraft, () =>
+                        listSubmissions(assignmentId),
+                      );
+                    }, "Draft discarded.");
+                  }
+                }}
+              >
+                Discard draft
+              </Button>
+            </>
+          ) : null}
+          <span role="status" className="text-xs text-muted">
+            {busy ? "Working…" : message}
+          </span>
           <Button
+            variant="quiet"
+            className="sm:ml-auto"
             disabled={busy || disabled}
-            onClick={() => {
-              if (window.confirm("Discard the unadded typed answer?")) changeWriting("");
-            }}
+            onClick={() => setReloadKey((k) => k + 1)}
           >
-            Discard unadded answer
+            <Icon name="refresh" className="size-3.5" />
+            Refresh submissions and extraction
           </Button>
         </div>
-      ) : null}
-      {writing.error ? (
-        <div role="alert">
-          Writing storage unavailable: {writing.error}. Copy any visible answer before leaving.
-          <Button
-            onClick={() =>
-              setWriting(
-                writing.initialized
-                  ? writeEditor(() => window.sessionStorage, assignmentId, writing, typed)
-                  : initializeWriting(() => window.sessionStorage, assignmentId),
-              )
-            }
-          >
-            Retry writing storage
-          </Button>
-        </div>
-      ) : null}
-      {draft ? (
-        <Button
-          disabled={busy || reading || disabled || !writingReady || Boolean(typed.trim())}
-          onClick={() => {
-            if (
-              window.confirm(
-                "Discard this draft and its attached files? Submitted attempts are not affected.",
-              )
-            ) {
-              void run(async () => {
-                await discardAndReload(draft.id, discardSubmissionDraft, () =>
-                  listSubmissions(assignmentId),
-                );
-              }, "Draft discarded.");
-            }
-          }}
-        >
-          Discard draft
-        </Button>
-      ) : null}
-      <Button disabled={busy || disabled} onClick={() => setReloadKey((k) => k + 1)}>
-        Refresh submissions and extraction
-      </Button>
-      {submissions === null && !loadError && !busy ? (
-        <p role="status">Loading submissions…</p>
-      ) : null}
-      {loadError ? (
-        <>
-          {" "}
-          <p role="alert">{loadError}</p>
-          <Button disabled={busy} onClick={() => setReloadKey((k) => k + 1)}>
-            Reload submissions
-          </Button>
-        </>
-      ) : null}
-      {error ? (
-        <p role="alert" className="mt-2 text-xs text-red-700">
-          Submission action failed: {error}
-        </p>
-      ) : null}
+        {submissions === null && !loadError && !busy ? (
+          <Loading label="Loading submissions…" />
+        ) : null}
+        {loadError ? (
+          <Notice tone="error" role="alert">
+            <p>{loadError}</p>
+            <Button className="mt-2" disabled={busy} onClick={() => setReloadKey((k) => k + 1)}>
+              Reload submissions
+            </Button>
+          </Notice>
+        ) : null}
+        {error ? (
+          <Notice tone="error" role="alert">
+            Submission action failed: {error}
+          </Notice>
+        ) : null}
+      </section>
       {past.length ? (
-        <div className="mt-3 border-t border-stone-200 pt-2">
+        <section className="space-y-3">
+          <h3 className="border-t-2 border-ink pt-2 font-serif text-lg font-semibold text-ink">
+            Submitted attempts
+          </h3>
           {past.map((s) => (
-            <div key={s.id} className="mt-1">
-              <p className="text-xs text-stone-600">
-                Attempt {s.attempt_number} · submitted{" "}
-                {s.submitted_at ? new Date(s.submitted_at).toLocaleString() : ""}
+            <div key={s.id} className="rounded-lg border border-line bg-surface">
+              <p className="border-b border-line px-3 py-2 text-xs text-muted">
+                <span className="font-semibold text-ink">Attempt {s.attempt_number}</span> ·
+                submitted {s.submitted_at ? new Date(s.submitted_at).toLocaleString() : ""}
               </p>
-              <ul className="divide-y divide-stone-200">
+              <ul className="divide-y divide-line px-3">
                 {s.files.map((f) => (
                   <FileRow
                     key={f.id}
@@ -470,7 +514,7 @@ function AssignmentSubmissionPanel({
               </ul>
             </div>
           ))}
-        </div>
+        </section>
       ) : null}
       {submitted.length ? (
         <AssignmentEvaluations

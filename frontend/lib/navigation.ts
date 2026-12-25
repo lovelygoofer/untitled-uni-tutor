@@ -2,16 +2,18 @@ import type { IconName } from "@/components/ui/Icon";
 
 export interface NavItem {
   label: string;
+  /** Shown where the navigation is a compact bar, so every item fits without scrolling. */
+  shortLabel?: string;
   href: string;
   icon: IconName;
 }
 
 export const NAV_ITEMS: readonly NavItem[] = [
   { label: "Dashboard", href: "/", icon: "dashboard" },
-  { label: "My Courses", href: "/courses", icon: "courses" },
+  { label: "My Courses", shortLabel: "Courses", href: "/courses", icon: "courses" },
   { label: "Assignments", href: "/assignments", icon: "assignments" },
   { label: "Resources", href: "/resources", icon: "resources" },
-  { label: "Academic Progress", href: "/progress", icon: "progress" },
+  { label: "Academic Progress", shortLabel: "Progress", href: "/progress", icon: "progress" },
   { label: "Settings", href: "/settings", icon: "settings" },
 ];
 

@@ -102,6 +102,15 @@ async function fixture() {
         database: { status: "ok" },
         checked_at: new Date().toISOString(),
       };
+    } else if (path === "/api/ai/status") {
+      if (mode === "error")
+        return route.fulfill({ status: 500, json: { detail: "Fixture failure" }, headers });
+      const task = { provider: "p", model: long, external: true, ready: false };
+      data = {
+        ready: false,
+        allow_external: false,
+        tasks: { course_qa: { ...task, problem: "consent_required" } },
+      };
     } else throw new Error("Unexpected fixture API: " + path);
     await route.fulfill({ json: data, headers });
   });
@@ -235,6 +244,34 @@ try {
     await d.getByText("1 of 2", { exact: true }).waitFor();
     await d.close();
   }
+
+  // Settings shows how AI is configured, and Resources leads into each course.
+  const settings = await fixture();
+  const s = settings.page;
+  settings.mode("error");
+  await s.goto("http://localhost:3000/settings");
+  await s.getByText(/AI configuration could not be read/).waitFor();
+  settings.mode("ready");
+  await tabTo(s, s.getByRole("button", { name: "Retry", exact: true }));
+  await s.keyboard.press("Enter");
+  await s.getByText("Not ready").waitFor();
+  await s.getByText(/external AI provider, which is not allowed yet/).waitFor();
+  await layout(s, "settings");
+  settings.mode("error");
+  await s.goto("http://localhost:3000/resources");
+  const retryCourses = s.getByRole("button", { name: "Retry loading courses" });
+  await retryCourses.waitFor();
+  settings.mode("ready");
+  await tabTo(s, retryCourses);
+  await s.keyboard.press("Enter");
+  const all = s.getByRole("link", { name: "All resources of Course " + long });
+  await all.waitFor();
+  assert.equal(await all.getAttribute("href"), "/courses/c?section=resources");
+  await layout(s, "resources");
+  settings.mode("empty");
+  await s.reload();
+  await s.getByText("No course materials yet").waitFor();
+  await s.close();
 } finally {
   await browser.close();
 }

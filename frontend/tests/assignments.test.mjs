@@ -13,6 +13,9 @@ import {
   deadlinePatch,
   deadlineState,
   displayDeadline,
+  formatDay,
+  formatDeadline,
+  recentWork,
   filterAssignments,
   groupByDeadline,
   scheduledAssignments,
@@ -185,4 +188,35 @@ test("scheduled work is open, dated and sorted by instant rather than by text", 
     ["overdue", "sooner", "later"],
   );
   assert.deepEqual(rows, before);
+});
+
+test("deadlines are written in words, in UTC, whatever offset they were stored with", () => {
+  assert.equal(formatDeadline("2026-12-31T23:30:00-02:00"), "1 Jan 2027, 01:30 UTC");
+  assert.equal(formatDeadline("2027-03-04T05:06:59.999Z"), "4 Mar 2027, 05:06 UTC");
+  assert.equal(formatDeadline(null), "Not set");
+  assert.equal(formatDeadline("2026-12-31T23:30"), "Invalid deadline");
+  assert.equal(formatDay("2027-02-01"), "1 Feb 2027");
+  assert.equal(formatDay(null), "");
+  assert.equal(formatDay("2027-13-01"), "2027-13-01", "never invents a month");
+});
+
+test("recent work lists started work, then the latest finished, and nothing else", () => {
+  const row = (id, completion_status, completed_at = null) => ({
+    id,
+    completion_status,
+    completed_at,
+  });
+  const rows = [
+    row("new", "not_started"),
+    row("old", "completed", "2026-12-01T00:00:00Z"),
+    row("latest", "completed", "2026-12-20T00:00:00+07:00"),
+    row("undated", "completed"),
+    row("started", "in_progress"),
+    row("skipped", "skipped"),
+  ];
+  assert.deepEqual(
+    recentWork(rows).map((r) => r.id),
+    ["started", "latest", "old"],
+  );
+  assert.equal(recentWork(rows, 1).length, 1);
 });

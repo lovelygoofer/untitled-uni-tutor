@@ -4,15 +4,22 @@ import Link from "next/link";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { DeadlineList } from "@/components/assignments/DeadlineList";
 import { useDeadlineClock } from "@/components/assignments/useDeadlineClock";
-import { AssignmentTable, deadlineTone } from "@/components/courses/AssignmentTable";
+import { AssignmentTable } from "@/components/courses/AssignmentTable";
 import { RunStatusPill } from "@/components/courses/ImportWizard";
 import { ResourceAccess } from "@/components/courses/ResourceAccess";
 import { CourseQuestions } from "@/components/study/CourseQuestions";
 import { ResourceSummaries } from "@/components/study/ResourceSummaries";
 import { StudyContext, useStudyContext } from "@/components/study/StudyContext";
 import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Icon } from "@/components/ui/Icon";
+import { Loading } from "@/components/ui/Loading";
+import { Meter } from "@/components/ui/Meter";
+import { Notice } from "@/components/ui/Notice";
 import { Panel } from "@/components/ui/Panel";
+import { ResourceTypeIcon } from "@/components/ui/ResourceTypeIcon";
 import { useKeepFocus } from "@/components/ui/useKeepFocus";
 import { errorMessage } from "@/lib/api/client";
 import {
@@ -32,8 +39,7 @@ import { getAiStatus, type AiStatus } from "@/lib/api/study";
 import {
   createDeadline,
   createMutationGate,
-  deadlineState,
-  displayDeadline,
+  formatDay,
   scheduledAssignments,
 } from "@/lib/assignments.mjs";
 import { plannedDatePatch, updateCoursework, replaceRecord } from "@/lib/coursework.mjs";
@@ -64,6 +70,7 @@ const LECTURE_CATEGORIES = new Set([
   "recitation_video",
   "worked_example",
 ]);
+const FIGURE = "text-right font-medium text-ink tabular-nums";
 const READING_CATEGORIES = new Set(["reading"]);
 
 function groupByCategory(resources: Resource[], keep: (category: string) => boolean) {
@@ -79,12 +86,19 @@ function groupByCategory(resources: Resource[], keep: (category: string) => bool
 }
 
 function ResourceGroups({ groups, empty }: { groups: [string, Resource[]][]; empty: string }) {
-  if (!groups.length) return <p className="text-sm text-stone-500">{empty}</p>;
+  if (!groups.length)
+    return (
+      <EmptyState
+        icon="resources"
+        title={empty}
+        description="Check Resources for everything this course publishes, or its page on OCW."
+      />
+    );
   return (
-    <div className="space-y-4">
+    <div className="space-y-8">
       {groups.map(([category, items]) => (
-        <Panel key={category} title={`${categoryLabel(category)} (${items.length})`}>
-          <ul className="divide-y divide-stone-100">
+        <Panel key={category} title={`${categoryLabel(category)} (${items.length})`} variant="open">
+          <ul className="divide-y divide-line border-t border-line">
             {items.map((r) => (
               <ResourceRow key={r.id} r={r} />
             ))}
@@ -99,12 +113,12 @@ function ResourceGroups({ groups, empty }: { groups: [string, Resource[]][]; emp
 function RemovedResources({ items }: { items: Resource[] }) {
   if (!items.length) return null;
   return (
-    <Panel title={`No longer at the source (${items.length})`}>
-      <p className="mb-2 text-xs text-stone-500">
-        The last refresh did not find these. They are kept for reference and not counted as current
-        material. Files you saved stay on this computer.
-      </p>
-      <ul className="divide-y divide-stone-100">
+    <Panel
+      title={`No longer at the source (${items.length})`}
+      description="The last refresh did not find these. They are kept for reference and not counted as current material. Files you saved stay on this computer."
+      variant="open"
+    >
+      <ul className="divide-y divide-line border-t border-line">
         {items.map((r) => (
           <ResourceRow key={r.id} r={r} />
         ))}
@@ -137,36 +151,34 @@ function ResourceRow({ r }: { r: Resource }) {
   const [open, setOpen] = useState(false);
   const panelId = `summaries-${r.id}`;
   return (
-    <li className="py-1.5 text-sm">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <span className="min-w-0">
-          <ResourceAccess resource={r} label={r.title} />
-          <span className="ml-2 text-xs text-stone-500">
-            {categoryLabel(resourceCategory(r))}
-            {safeSourceUrl(r.external_urls.youtube) ? (
-              <>
-                {" · "}
-                <SourceLink href={r.external_urls.youtube} className="underline">
-                  video
-                </SourceLink>
-              </>
-            ) : null}
+    <li className="py-3">
+      <div className="grid grid-cols-[2rem_minmax(0,1fr)] items-start gap-x-3 gap-y-2 md:grid-cols-[2rem_minmax(0,1fr)_auto]">
+        <ResourceTypeIcon category={resourceCategory(r)} />
+        <ResourceAccess resource={r} label={r.title}>
+          <span>{categoryLabel(resourceCategory(r))}</span>
+          <span>
+            {r.license_name ??
+              (r.rights_class === "restricted" ? "All rights reserved" : "Licence unknown")}
           </span>
-        </span>
-        <span className="flex flex-wrap items-center gap-2 text-xs text-stone-400">
-          {r.license_name ??
-            (r.rights_class === "restricted" ? "All rights reserved" : "Licence unknown")}
-          {study ? (
-            <Button
-              aria-expanded={open}
-              aria-controls={panelId}
-              aria-label={`AI summary of ${r.title}`}
-              onClick={() => setOpen(!open)}
-            >
-              AI summary
-            </Button>
+          {safeSourceUrl(r.external_urls.youtube) ? (
+            <SourceLink href={r.external_urls.youtube} className="link">
+              Watch the video
+            </SourceLink>
           ) : null}
-        </span>
+        </ResourceAccess>
+        {study ? (
+          <Button
+            variant="quiet"
+            className="col-start-2 justify-self-start max-md:-ml-2.5 md:col-start-3"
+            aria-expanded={open}
+            aria-controls={panelId}
+            aria-label={`AI summary of ${r.title}`}
+            onClick={() => setOpen(!open)}
+          >
+            <Icon name="ask" className="size-3.5" />
+            AI summary
+          </Button>
+        ) : null}
       </div>
       {study && open ? (
         <div id={panelId}>
@@ -236,10 +248,11 @@ function SyllabusRow({
   }
 
   return (
-    <li ref={rowRef} className="py-2" style={{ paddingLeft: `min(${depth * 1.25}rem, 8vw)` }}>
-      <div className="flex flex-wrap items-center gap-3">
+    <li ref={rowRef} className="py-3" style={{ paddingLeft: `min(${depth * 1.25}rem, 8vw)` }}>
+      <div className="grid grid-cols-[1.0625rem_minmax(0,1fr)] items-start gap-x-3 gap-y-2 md:grid-cols-[1.0625rem_minmax(0,1fr)_12.5rem]">
         <input
           type="checkbox"
+          className="mt-1"
           aria-label={`Mark ${item.title} done`}
           disabled={pending}
           checked={done}
@@ -251,20 +264,24 @@ function SyllabusRow({
           type="button"
           onClick={() => setOpen(!open)}
           aria-expanded={open}
-          className={`min-w-0 flex-1 text-left text-sm ${done ? "text-stone-400 line-through" : "text-stone-900"} hover:underline`}
+          className="group min-w-0 rounded-sm text-left"
         >
-          {item.title}
+          <span
+            className={`group-hover:underline ${done ? "text-muted line-through decoration-edge" : depth ? "text-ink" : "font-medium text-ink"}`}
+          >
+            {item.title}
+          </span>{" "}
           {current.length ? (
-            <span className="ml-2 text-xs text-stone-500 no-underline">
+            <span className="ml-1 text-xs whitespace-nowrap text-muted">
               {current.length} resource{current.length === 1 ? "" : "s"}
             </span>
           ) : null}
           {item.removed_upstream ? (
-            <span className="ml-2 text-xs text-amber-700">removed from source</span>
+            <span className="ml-1.5 text-xs text-warn">removed from source</span>
           ) : null}
         </button>
         <form
-          className="text-xs text-stone-500"
+          className="col-start-2 text-xs text-muted md:col-start-3"
           onSubmit={(e) => {
             e.preventDefault();
             if (dateChanged) void savePlannedDate(dateDraft);
@@ -274,21 +291,22 @@ function SyllabusRow({
             <span className="sr-only">Planned date for {item.title}</span>
             <input
               type="date"
-              className="rounded border border-stone-200 px-1.5 py-0.5 text-xs"
+              className="control control-sm max-w-44"
               disabled={pending}
               value={dateDraft ?? savedDate}
               onChange={(e) => setDateDraft(e.target.value)}
             />
           </label>
-          {/* The input's own order depends on the browser, so the saved date is spelled out. */}
-          <span className="block">
-            Planned: {savedDate ? `${savedDate} (year-month-day)` : "not set"}
+          {/* The input's own order depends on the browser, so the saved date is in words. */}
+          <span className="mt-1 block">
+            Planned: {savedDate ? formatDay(savedDate) : "not set"}
           </span>
           {dateChanged ? (
-            <span className="flex flex-wrap items-center gap-1">
+            <span className="mt-1 flex flex-wrap items-center gap-1.5 text-warn">
               {dateDraft ? "Unsaved" : "Unsaved: blank clears"}
               <Button
                 type="submit"
+                variant="primary"
                 disabled={pending}
                 aria-label={`Save planned date for ${item.title}`}
               >
@@ -309,20 +327,25 @@ function SyllabusRow({
         </form>
       </div>
       {error ? (
-        <p role="alert" className="text-xs text-red-700">
+        <Notice tone="error" role="alert" className="mt-2">
           {error}
-        </p>
+        </Notice>
       ) : null}
       {open ? (
-        <div className="mt-2 ml-2 min-w-0 rounded-lg bg-stone-50 p-3">
-          {item.description ? <p className="text-sm text-stone-700">{item.description}</p> : null}
+        <div className="mt-3 min-w-0 border-l-[3px] border-line pl-4 md:ml-1.5 md:pl-5.5">
+          {item.description ? <p className="reading">{item.description}</p> : null}
           {item.body_text ? (
-            <p className="mt-2 max-h-64 overflow-auto text-sm whitespace-pre-line text-stone-600">
+            <p
+              className="reading mt-2 max-h-96 overflow-auto whitespace-pre-line"
+              tabIndex={0}
+              role="group"
+              aria-label={`Text of ${item.title}`}
+            >
               {item.body_text}
             </p>
           ) : null}
           {resources.length ? (
-            <ul className="mt-2 divide-y divide-stone-200">
+            <ul className="mt-2 divide-y divide-line">
               {[...current, ...removed].map((r) => (
                 <ResourceRow key={r.id} r={r} />
               ))}
@@ -333,7 +356,7 @@ function SyllabusRow({
               href={safeSourceUrl(item.source_url)!}
               target="_blank"
               rel="noreferrer noopener"
-              className="mt-2 inline-block text-xs text-stone-500 underline"
+              className="link mt-2 inline-block text-xs"
             >
               Open on OCW
             </a>
@@ -383,9 +406,9 @@ function NewAssignmentForm({
   return (
     <form
       onSubmit={submit}
-      className="mt-4 flex flex-wrap items-end gap-2 border-t border-stone-100 pt-4"
+      className="-mx-4 mt-4 -mb-4 flex flex-wrap items-end gap-3 border-t border-line bg-sunken px-4 py-4 sm:-mx-5 sm:px-5"
     >
-      <label className="min-w-0 flex-1 basis-48 text-xs text-stone-600">
+      <label className="min-w-0 flex-1 basis-56 text-xs font-medium text-ink">
         <span className="block">New assignment</span>
         <input
           disabled={pending}
@@ -393,24 +416,28 @@ function NewAssignmentForm({
           onChange={(e) => setTitle(e.target.value)}
           required
           maxLength={500}
-          className="w-full rounded border border-stone-300 px-2 py-1 text-sm"
+          className="control mt-1"
           placeholder="e.g. Review lecture 3"
         />
       </label>
-      <label className="text-xs text-stone-600">
+      <label className="text-xs font-medium text-ink">
         <span className="block">Deadline (UTC)</span>
         <input
           type="datetime-local"
           disabled={pending}
           value={deadline}
           onChange={(e) => setDeadline(e.target.value)}
-          className="rounded border border-stone-300 px-2 py-1 text-xs"
+          className="control mt-1"
         />
       </label>
-      <Button type="submit" disabled={pending || !title.trim()}>
+      <Button type="submit" size="md" disabled={pending || !title.trim()}>
         {pending ? "Adding…" : "Add"}
       </Button>
-      {error ? <p className="w-full text-xs text-red-700">{error}</p> : null}
+      {error ? (
+        <Notice tone="error" role="alert" className="w-full">
+          {error}
+        </Notice>
+      ) : null}
     </form>
   );
 }
@@ -539,28 +566,25 @@ export function CourseWorkspace({
 
   if (error && !course) {
     return (
-      <div role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
-        Course unavailable: {error}{" "}
-        <Button
-          onClick={() => {
-            setError(null);
-            setLoadVersion((v) => v + 1);
-          }}
-        >
-          Retry loading course
-        </Button>
-        <Link href={backHref} className="underline">
-          Return to My Courses
-        </Link>
-      </div>
+      <Notice tone="error" role="alert">
+        <p>Course unavailable: {error}</p>
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          <Button
+            onClick={() => {
+              setError(null);
+              setLoadVersion((v) => v + 1);
+            }}
+          >
+            Retry loading course
+          </Button>
+          <Link href={backHref} className="link">
+            Return to My Courses
+          </Link>
+        </div>
+      </Notice>
     );
   }
-  if (!course)
-    return (
-      <p role="status" className="text-sm text-stone-500">
-        Loading course…
-      </p>
-    );
+  if (!course) return <Loading label="Loading course…" lines={4} />;
 
   const p = course.progress;
   const counts: Partial<Record<Tab, string>> = {
@@ -574,125 +598,155 @@ export function CourseWorkspace({
 
   return (
     <StudyContext.Provider value={study}>
-      <div className="space-y-6">
-        <header>
-          <Link href="/courses" className="text-xs text-stone-500 underline">
-            ← My Courses
-          </Link>
-          <p className="mt-3 text-xs font-medium tracking-wide text-stone-500 uppercase">
-            {course.course_number} · {[course.term, course.year].filter(Boolean).join(" ")}
-            {course.level ? ` · ${course.level}` : ""}
-          </p>
-          <h1 className="mt-1 font-serif text-3xl tracking-tight text-stone-900 md:text-4xl">
-            {course.title}
-          </h1>
-          <p className="mt-2 text-sm text-stone-600">{course.instructors.join(", ")}</p>
-          {course.description ? (
-            <p className="mt-3 max-w-3xl text-sm leading-relaxed text-stone-600">
-              {course.description}
-            </p>
-          ) : null}
-          <div className="mt-4 flex flex-wrap items-center gap-2">
-            <SourceLink href={course.original_url} className="text-xs text-stone-600 underline">
-              Course on OCW{online ? "" : " (needs internet)"}
-            </SourceLink>
-            <Button onClick={refresh} disabled={busy || !online}>
-              Refresh from source
-            </Button>
-            <Button onClick={remove} disabled={busy}>
-              Remove course
-            </Button>
+      <div>
+        <header className="rounded-t-lg border border-t-4 border-line border-t-brand bg-surface px-4 pt-4 pb-5 sm:px-6">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <Link href={backHref} className="link inline-flex items-center gap-1.5 text-xs">
+              <Icon name="back" className="size-3.5" />
+              My Courses
+            </Link>
             {course.last_import ? (
               <Link
                 href={`/courses/import?run=${course.last_import.id}`}
-                className="flex items-center gap-2 text-xs text-stone-600"
+                className="link flex items-center gap-2 text-xs"
               >
                 Last import <RunStatusPill status={course.last_import.status} />
               </Link>
             ) : null}
           </div>
+          <div className="mt-4 grid items-end gap-x-10 gap-y-5 lg:grid-cols-[minmax(0,1fr)_15rem]">
+            <div className="min-w-0">
+              <p className="flex flex-wrap items-baseline gap-x-3 text-xs text-muted">
+                <span className="text-sm font-semibold text-brand">{course.course_number}</span>
+                {[course.term, course.year].filter(Boolean).length ? (
+                  <span>{[course.term, course.year].filter(Boolean).join(" ")}</span>
+                ) : null}
+                {course.level ? <span>{course.level}</span> : null}
+              </p>
+              <h1 className="mt-1 font-serif text-3xl tracking-tight text-ink md:text-title">
+                {course.title}
+              </h1>
+              {course.instructors.length ? (
+                <p className="mt-2">{course.instructors.join(", ")}</p>
+              ) : null}
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
+              <Meter label="Pages" done={p.syllabus_completed} total={p.syllabus_total} />
+              <Meter
+                label="Assignments"
+                done={p.assignments_completed}
+                total={p.assignments_total}
+              />
+            </div>
+          </div>
+          <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <SourceLink
+              href={course.original_url}
+              className="link inline-flex items-center gap-1.5 text-xs"
+            >
+              <Icon name="external" className="size-3.5" />
+              <span>Course on OCW{online ? "" : " (needs internet)"}</span>
+            </SourceLink>
+            <span className="flex flex-wrap gap-2 sm:ml-auto">
+              <Button onClick={refresh} disabled={busy || !online}>
+                <Icon name="refresh" className="size-3.5" />
+                Refresh from source
+              </Button>
+              <Button variant="danger" onClick={remove} disabled={busy}>
+                Remove course
+              </Button>
+            </span>
+          </div>
           {online ? null : (
-            <p role="note" className="mt-2 text-xs text-amber-900">
+            <Notice tone="warning" role="note" className="mt-3">
               {OFFLINE_IMPORT}
-            </p>
+            </Notice>
           )}
-          {error ? <p className="mt-2 text-sm text-red-700">{error}</p> : null}
+          {error ? (
+            <Notice tone="error" role="alert" className="mt-3">
+              {error}
+            </Notice>
+          ) : null}
         </header>
 
         <nav
           aria-label="Course sections"
-          className="flex flex-wrap gap-1 border-b border-stone-200"
+          className="grid grid-cols-2 rounded-b-lg border-x border-b border-line bg-sunken max-sm:divide-y max-sm:divide-line sm:grid-cols-4 xl:flex xl:px-3"
         >
-          {sections.map((section) => (
-            <button
-              key={section.id}
-              type="button"
-              aria-current={tab === section.id ? "page" : undefined}
-              onClick={() => {
-                const next = new URLSearchParams(params.toString());
-                next.set("section", section.id);
-                window.history.replaceState(null, "", `?${next.toString()}`);
-              }}
-              className={`-mb-px border-b-2 px-3 py-2 text-sm ${tab === section.id ? "border-stone-900 font-medium text-stone-900" : "border-transparent text-stone-500 hover:text-stone-800"}`}
-            >
-              {section.label}
-              {counts[section.id] ? (
-                <span className="ml-1 text-xs text-stone-400">{counts[section.id]}</span>
-              ) : null}
-            </button>
-          ))}
+          {sections.map((section) => {
+            const active = tab === section.id;
+            return (
+              <button
+                key={section.id}
+                type="button"
+                aria-current={active ? "page" : undefined}
+                onClick={() => {
+                  const next = new URLSearchParams(params.toString());
+                  next.set("section", section.id);
+                  window.history.replaceState(null, "", `?${next.toString()}`);
+                }}
+                className={`flex items-baseline gap-1.5 border-b-[3px] px-3 py-2.5 text-left whitespace-nowrap transition-colors ${active ? "border-b-mark! bg-surface font-semibold text-ink" : "border-b-transparent text-body hover:bg-surface hover:text-ink"}`}
+              >
+                {section.label}
+                {counts[section.id] ? (
+                  <span className="text-2xs font-medium text-muted tabular-nums">
+                    {counts[section.id]}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
         </nav>
 
-        <div id="course-section" className="space-y-4">
+        <div id="course-section" className="mt-7 space-y-8">
           {tab === "overview" ? (
-            <div className="grid gap-4 lg:grid-cols-2">
-              <Panel title="Study progress" icon="progress">
-                <dl className="grid grid-cols-2 gap-3 text-sm">
-                  <dt className="text-stone-500">Course pages done</dt>
-                  <dd>
+            <div className="grid items-start gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,1fr)_15rem]">
+              <div className="min-w-0 space-y-8">
+                {course.description ? (
+                  <Panel title="About this course" variant="open">
+                    <p className="reading">{course.description}</p>
+                  </Panel>
+                ) : null}
+                <Panel title="Personal deadlines" icon="calendar">
+                  {scheduled.length ? (
+                    <DeadlineList items={scheduled} courses={null} now={now} />
+                  ) : (
+                    <EmptyState
+                      icon="calendar"
+                      title="No personal deadlines yet"
+                      description="Set them in Assignments; OCW publishes none."
+                    />
+                  )}
+                </Panel>
+                <CourseSpecificationsDisclosure specs={course.specifications} />
+              </div>
+              <Panel title="Study progress" icon="progress" variant="open">
+                <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-2">
+                  <dt className="text-muted">Course pages done</dt>
+                  <dd className={FIGURE}>
                     {p.syllabus_completed} of {p.syllabus_total}
                   </dd>
-                  <dt className="text-stone-500">Assignments done</dt>
-                  <dd>
+                  <dt className="text-muted">Assignments done</dt>
+                  <dd className={FIGURE}>
                     {p.assignments_completed} of {p.assignments_total}
                   </dd>
-                  <dt className="text-stone-500">Files saved</dt>
-                  <dd>{p.resources_downloaded}</dd>
+                  <dt className="text-muted">Files saved</dt>
+                  <dd className={FIGURE}>{p.resources_downloaded}</dd>
                   {p.resources_removed ? (
                     <>
-                      <dt className="text-stone-500">No longer at the source</dt>
-                      <dd>{p.resources_removed} kept in Resources</dd>
+                      <dt className="text-muted">No longer at the source</dt>
+                      <dd className={FIGURE}>{p.resources_removed} kept in Resources</dd>
                     </>
                   ) : null}
                 </dl>
               </Panel>
-              <Panel title="Personal deadlines" icon="calendar">
-                {scheduled.length ? (
-                  <ul className="divide-y divide-stone-100 text-sm">
-                    {scheduled.map((a) => (
-                      <li key={a.id} className="flex justify-between gap-3 py-1.5">
-                        <span>{a.title}</span>
-                        <span className={`text-xs ${deadlineTone(a, now)}`}>
-                          {deadlineState(a, now)} · {displayDeadline(a.personal_deadline)}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="text-sm text-stone-500">
-                    No personal deadlines yet. Set them in Assignments; OCW publishes none.
-                  </p>
-                )}
-              </Panel>
-              <CourseSpecificationsDisclosure specs={course.specifications} />
             </div>
           ) : null}
 
           {tab === "lectures" ? (
             <>
-              {" "}
               {groups.lectures.length ? (
-                <p className="text-sm text-stone-600">
+                <p className="text-muted">
                   Lecture materials: {counts.lectures} in total (
                   {groups.lectures
                     .map(([category, items]) => `${categoryLabel(category)} ${items.length}`)
@@ -710,7 +764,6 @@ export function CourseWorkspace({
 
           {tab === "readings" ? (
             <>
-              {" "}
               <ResourceGroups groups={groups.readings} empty="No readings in this course." />
               <RemovedResources items={groups.removed.readings} />
             </>
@@ -726,13 +779,12 @@ export function CourseWorkspace({
           ) : null}
 
           {tab === "syllabus" ? (
-            <Panel title="Course pages and your progress">
-              <p className="mb-2 text-xs text-stone-500">
-                Your progress and planned dates for each page of the course. They are kept
-                separately from the source and survive a refresh.
-              </p>
+            <Panel
+              title="Course pages and your progress"
+              description="Your progress and planned dates for each page of the course. They are kept separately from the source and survive a refresh."
+            >
               {course.syllabus.length ? (
-                <ol className="divide-y divide-stone-100">
+                <ol className="-my-3 divide-y divide-line">
                   {course.syllabus.map((item) => (
                     <SyllabusRow
                       key={item.id}
@@ -746,23 +798,20 @@ export function CourseWorkspace({
                   ))}
                 </ol>
               ) : (
-                <p className="text-sm text-stone-500">
-                  This course has no pages to track; see Resources.
-                </p>
+                <p className="text-muted">This course has no pages to track; see Resources.</p>
               )}
             </Panel>
           ) : null}
 
           {tab === "assignments" ? (
-            <Panel title="Assignments">
-              <p className="mb-2 text-xs text-stone-500">
-                OCW courses do not publish due dates, so none are invented. Set your own deadlines;
-                solutions stay hidden until you reveal them.
-              </p>
+            <Panel
+              title="Assignments"
+              description="OCW courses do not publish due dates, so none are invented. Set your own deadlines; solutions stay hidden until you reveal them."
+            >
               {deadlineTarget(course.assignments, assignmentId) === "missing" ? (
-                <p role="alert">
+                <Notice tone="warning" role="alert" className="mb-4">
                   This assignment is no longer available. Other assignments are shown below.
-                </p>
+                </Notice>
               ) : null}
               {course.assignments.length ? (
                 <AssignmentTable
@@ -778,7 +827,11 @@ export function CourseWorkspace({
                   onChange={updateAssignments}
                 />
               ) : (
-                <p className="text-sm text-stone-500">No assignments yet.</p>
+                <EmptyState
+                  icon="assignments"
+                  title="No assignments yet."
+                  description="Add your own below to give this course some deadlines."
+                />
               )}
               <NewAssignmentForm
                 courseId={course.id}
@@ -800,7 +853,7 @@ export function CourseWorkspace({
               <ResourceGroups groups={groups.resources} empty="No resources." />
               <RemovedResources items={groups.removed.resources} />
               {course.attribution_text ? (
-                <p className="text-xs leading-relaxed text-stone-500">
+                <p className="border-t border-line pt-3 text-xs text-muted">
                   Attribution: {course.attribution_text}
                 </p>
               ) : null}

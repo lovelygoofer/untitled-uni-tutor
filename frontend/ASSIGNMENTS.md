@@ -7,7 +7,8 @@ Integrated with PR #41; create, edit, complete/skip and delete were checked live
 against a running backend.
 
 Personal deadlines use UTC explicitly for both input and display, avoiding
-daylight-saving ambiguity. This holds on the dashboard, the assignment board, the
+daylight-saving ambiguity. They are written with the month as a word and the
+zone, for example `4 Mar 2027, 17:30 UTC`, the same in every locale. This holds on the dashboard, the assignment board, the
 course overview, the course assignment list and both create forms, whatever the
 browser's time zone. Work is labelled Overdue (due now or earlier, as in the backend's
 `deadline_status`), Upcoming, Unscheduled or Closed in text, not only by colour.
@@ -20,7 +21,7 @@ keep what was typed when a save fails, and offer Revert.
 A **planned date** on a course page is a calendar date (`YYYY-MM-DD`), not an instant. It
 is sent and shown as typed, whatever the time zone, and saved only on request: a date
 input already has a value (year 0002) while the year is being typed. The browser decides
-the field order inside the input, so the saved date is also written out below it. Official deadlines are read-only source strings.
+the field order inside the input, so the saved date is also written in words below it (`4 Mar 2027`). Official deadlines are read-only source strings.
 Completion and skipping use the patch endpoint; only source=user exposes
 deletion. Successful writes reload server records; no optimistic persistence.
 Tests cover pure presentation and request path helpers.

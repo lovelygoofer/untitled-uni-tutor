@@ -367,7 +367,7 @@ try {
   await p.getByRole("button", { name: /^Assignments/ }).click();
   await p.getByText("Problem set 1").first().waitFor();
   await p.getByLabel("Status for Problem set 1").selectOption("completed");
-  await p.getByText("Saved: Not set (UTC)").waitFor();
+  await p.getByText("Saved: Not set").waitFor();
   await p.locator('input[type="datetime-local"]').first().fill("2027-01-15T17:00");
   await p.getByRole("button", { name: "Save / retry" }).click();
   await p.getByText(/^Saved: (?!Not set)/).waitFor();

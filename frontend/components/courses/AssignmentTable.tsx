@@ -3,9 +3,14 @@
 import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 
+import { deadlineTone } from "@/components/assignments/DeadlineList";
+import { KIND_LABELS, STATUS_LABELS, STATUS_TONES } from "@/components/assignments/status";
 import { SubmissionPanel } from "@/components/courses/SubmissionPanel";
 import { ResourceAccess } from "@/components/courses/ResourceAccess";
 import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
+import { Notice } from "@/components/ui/Notice";
+import { StatusIndicator } from "@/components/ui/StatusIndicator";
 import { useKeepFocus } from "@/components/ui/useKeepFocus";
 import { errorMessage } from "@/lib/api/client";
 import {
@@ -23,28 +28,13 @@ import {
   replaceRecord,
   submittedAssignment,
 } from "@/lib/coursework.mjs";
-import { canDelete, createMutationGate, confirmDelete, deadlineState } from "@/lib/assignments.mjs";
-
-const STATUS_LABELS: Record<CompletionStatus, string> = {
-  not_started: "Not started",
-  in_progress: "In progress",
-  completed: "Completed",
-  skipped: "Skipped",
-};
-
-export function deadlineTone(a: Assignment, now: number): string {
-  const state = deadlineState(a, now);
-  if (state === "Overdue") return "text-red-700 font-medium";
-  if (state !== "Upcoming") return "text-stone-500";
-  if (deadlineState(a, now + 3 * 24 * 3600 * 1000) === "Overdue")
-    return "text-amber-800 font-medium";
-  return "text-stone-700";
-}
-
-function ResourceLink({ resource, label }: { resource?: Resource; label: string }) {
-  if (!resource) return null;
-  return <ResourceAccess resource={resource} label={label} />;
-}
+import {
+  canDelete,
+  createMutationGate,
+  confirmDelete,
+  deadlineState,
+  formatDeadline,
+} from "@/lib/assignments.mjs";
 
 function Row({
   assignment,
@@ -65,6 +55,9 @@ function Row({
   const [showSolution, setShowSolution] = useState(false);
   const [showSubmit, setShowSubmit] = useState(false);
   const a = assignment;
+  const problems = a.problem_resource_id ? resources.get(a.problem_resource_id) : undefined;
+  const solution = a.solution_resource_id ? resources.get(a.solution_resource_id) : undefined;
+  const closed = a.completion_status === "completed" || a.completion_status === "skipped";
   const gate = useMemo(() => createMutationGate(), []);
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
@@ -111,163 +104,183 @@ function Row({
   }
 
   return (
-    <li ref={rowRef} className="py-3">
-      <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
-        <div className="min-w-0 flex-1 basis-full lg:basis-64">
+    <li ref={rowRef} className="py-5">
+      <div className="grid gap-x-8 gap-y-4 lg:grid-cols-[minmax(0,1fr)_15.5rem]">
+        <div className="min-w-0">
+          <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted">
+            {showCourse && a.course ? (
+              <Link href={`/courses/${a.course.id}`} className="link">
+                {a.course.course_number}
+              </Link>
+            ) : null}
+            <span className="font-semibold text-clay">{KIND_LABELS[a.kind] ?? a.kind}</span>
+            <StatusIndicator
+              tone={STATUS_TONES[a.completion_status]}
+              label={STATUS_LABELS[a.completion_status]}
+            />
+          </p>
           <p
-            className={`text-sm font-medium ${a.completion_status === "completed" ? "text-stone-400 line-through" : "text-stone-900"}`}
+            className={`mt-1 font-serif text-lg leading-snug font-semibold ${closed ? "text-muted" : "text-ink"}`}
           >
             {a.title}
           </p>
-          <p className="text-xs text-stone-500">
-            {showCourse && a.course ? (
-              <>
-                <Link href={`/courses/${a.course.id}`} className="underline">
-                  {a.course.course_number}
-                </Link>{" "}
-                ·{" "}
-              </>
-            ) : null}
-            {a.kind.replace("_", " ")}
-            {a.needs_review ? " · suggested from the course, please review" : ""}
+          <p className="mt-0.5 text-xs text-muted">
             {a.original_deadline
-              ? ` · original due: ${a.original_deadline}`
-              : " · no original deadline"}
+              ? `Original due date: ${a.original_deadline}`
+              : "No original due date"}
           </p>
-          {a.instructions ? (
-            <details className="my-2 text-sm">
-              <summary className="cursor-pointer font-medium">Assignment instructions</summary>
-              <p className="mt-2 leading-relaxed whitespace-pre-wrap">{a.instructions}</p>
-            </details>
-          ) : null}
-          <p className="mt-1 flex flex-wrap gap-3 text-xs">
-            <ResourceLink
-              resource={a.problem_resource_id ? resources.get(a.problem_resource_id) : undefined}
-              label="Problems"
-            />
-            {a.solution_resource_id && resources.size ? (
-              showSolution ? (
-                <ResourceLink resource={resources.get(a.solution_resource_id)} label="Solution" />
-              ) : (
-                <button
-                  type="button"
-                  className="text-stone-500 underline"
-                  onClick={() => setShowSolution(true)}
-                >
-                  Reveal solution
-                </button>
-              )
-            ) : null}
-            {a.needs_review ? (
+          {a.needs_review ? (
+            <Notice tone="warning" className="mt-2.5 max-w-xl">
+              Suggested from the course; please check that it is an assignment.{" "}
               <button
                 type="button"
-                className="text-stone-500 underline"
+                className="link"
                 disabled={busy || submissionBusy}
                 onClick={() => update({ needs_review: false })}
               >
                 Looks right
               </button>
-            ) : null}
-            <button
-              type="button"
-              className="font-medium text-stone-700 underline"
+            </Notice>
+          ) : null}
+          {a.instructions ? (
+            <details className="mt-2.5">
+              <summary className="text-xs font-medium text-ink">Assignment instructions</summary>
+              <p className="reading mt-2 border-l-[3px] border-line pl-4 whitespace-pre-wrap">
+                {a.instructions}
+              </p>
+            </details>
+          ) : null}
+          {problems || a.solution_resource_id ? (
+            <div className="mt-3 flex flex-wrap items-start gap-x-8 gap-y-3">
+              {problems ? <ResourceAccess resource={problems} label="Problems" /> : null}
+              {a.solution_resource_id && resources.size ? (
+                showSolution ? (
+                  solution ? (
+                    <ResourceAccess resource={solution} label="Solution" />
+                  ) : null
+                ) : (
+                  <Button onClick={() => setShowSolution(true)}>Reveal solution</Button>
+                )
+              ) : null}
+            </div>
+          ) : null}
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <Button
               disabled={busy || submissionBusy}
               onClick={() => setShowSubmit(!showSubmit)}
               aria-expanded={showSubmit}
             >
+              <Icon name="upload" className="size-3.5" />
               {showSubmit ? "Hide submissions" : "Submissions and evaluation"}
-            </button>
-          </p>
-          {showSubmit ? (
-            <SubmissionPanel
-              assignmentId={a.id}
-              disabled={busy}
-              onBusyChange={setSubmissionBusy}
-              onSubmitted={refreshSubmitted}
-            />
-          ) : null}
+            </Button>
+            {canDelete(a) ? (
+              <Button
+                variant="danger"
+                disabled={busy || submissionBusy}
+                onClick={remove}
+                aria-label={`Delete ${a.title}`}
+              >
+                Delete
+              </Button>
+            ) : null}
+            {busy ? (
+              <p role="status" className="text-xs text-muted">
+                Saving…
+              </p>
+            ) : null}
+          </div>
         </div>
-        <label className="text-xs text-stone-600">
-          <span className="block">My deadline (UTC; blank clears)</span>
-          <input
-            type="datetime-local"
-            className={`max-w-full rounded border border-stone-300 px-2 py-1 text-xs ${deadlineTone(a, now)}`}
-            value={edit.value}
-            disabled={busy || submissionBusy}
-            onChange={(e) => setDraft(e.target.value)}
-          />
-          <span className="block">Saved: {edit.persisted || "Not set"} (UTC)</span>
-          <span className="block">{deadlineState(a, now)}</span>
-          {edit.dirty ? (
-            <span className="block">
-              Unsaved draft
-              <Button
+
+        <div className="grid content-start gap-3 text-xs sm:grid-cols-2 lg:grid-cols-1">
+          <label className="font-medium text-ink">
+            <span className="block">Status</span>
+            <select
+              className="control control-sm mt-1"
+              disabled={busy || submissionBusy}
+              aria-label={`Status for ${a.title}`}
+              value={a.completion_status}
+              onChange={(e) => update({ completion_status: e.target.value as CompletionStatus })}
+            >
+              {Object.entries(STATUS_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div>
+            <label className="font-medium text-ink">
+              <span className="block">My deadline (UTC; blank clears)</span>
+              <input
+                type="datetime-local"
+                className="control control-sm mt-1"
+                value={edit.value}
                 disabled={busy || submissionBusy}
-                onClick={() =>
-                  void run(async () =>
-                    onChange(
-                      await saveDeadline(
-                        edit.value,
-                        (body) => patchAssignment(a.id, body),
-                        () => setDraft(null),
+                onChange={(e) => setDraft(e.target.value)}
+              />
+            </label>
+            <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-muted">
+              <StatusIndicator tone={deadlineTone(a, now)} label={deadlineState(a, now)} />
+              <span>Saved: {formatDeadline(a.personal_deadline)}</span>
+            </p>
+            {edit.dirty ? (
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-warn">
+                Unsaved draft
+                <Button
+                  variant="primary"
+                  disabled={busy || submissionBusy}
+                  onClick={() =>
+                    void run(async () =>
+                      onChange(
+                        await saveDeadline(
+                          edit.value,
+                          (body) => patchAssignment(a.id, body),
+                          () => setDraft(null),
+                        ),
                       ),
-                    ),
-                  )
-                }
-              >
-                Save / retry
-              </Button>
-              <Button
-                disabled={busy || submissionBusy}
-                onClick={() => {
-                  setDraft(null);
-                  setError(null);
-                }}
-              >
-                Revert
-              </Button>
-            </span>
-          ) : null}
-        </label>
-        <label className="text-xs text-stone-600">
-          <span className="block">Status</span>
-          <select
-            className="rounded border border-stone-300 px-2 py-1 text-xs"
-            disabled={busy || submissionBusy}
-            aria-label={`Status for ${a.title}`}
-            value={a.completion_status}
-            onChange={(e) => update({ completion_status: e.target.value as CompletionStatus })}
-          >
-            {Object.entries(STATUS_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        {canDelete(a) ? (
-          <Button
-            disabled={busy || submissionBusy}
-            onClick={remove}
-            aria-label={`Delete ${a.title}`}
-          >
-            Delete
-          </Button>
-        ) : null}
+                    )
+                  }
+                >
+                  Save / retry
+                </Button>
+                <Button
+                  disabled={busy || submissionBusy}
+                  onClick={() => {
+                    setDraft(null);
+                    setError(null);
+                  }}
+                >
+                  Revert
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        </div>
       </div>
+      {showSubmit ? (
+        <SubmissionPanel
+          assignmentId={a.id}
+          disabled={busy}
+          onBusyChange={setSubmissionBusy}
+          onSubmitted={refreshSubmitted}
+        />
+      ) : null}
       {refreshError && (
-        <div role="alert">
-          Submitted, but assignment status could not be refreshed. {refreshError}
-          <Button disabled={busy || submissionBusy} onClick={() => void run(refreshSubmitted)}>
+        <Notice tone="warning" role="alert" className="mt-3">
+          <p>Submitted, but assignment status could not be refreshed. {refreshError}</p>
+          <Button
+            className="mt-2"
+            disabled={busy || submissionBusy}
+            onClick={() => void run(refreshSubmitted)}
+          >
             Reload status
           </Button>
-        </div>
+        </Notice>
       )}
-      {busy ? <p role="status">Saving…</p> : null}
       {error ? (
-        <p role="alert" className="mt-1 text-xs text-red-700">
+        <Notice tone="error" role="alert" className="mt-3">
           {error}
-        </p>
+        </Notice>
       ) : null}
     </li>
   );
@@ -289,7 +302,7 @@ export function AssignmentTable({
 }) {
   const byId = new Map(resources.map((r) => [r.id, r]));
   return (
-    <ul className="divide-y divide-stone-100">
+    <ul className="-my-5 divide-y divide-line">
       {assignments.map((a) => (
         <Row
           key={a.id}

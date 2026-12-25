@@ -7,9 +7,10 @@ import { Icon } from "@/components/ui/Icon";
 import { isNavItemActive, NAV_ITEMS, type NavItem } from "@/lib/navigation";
 
 const baseLinkClass =
-  "group flex shrink-0 items-center gap-2.5 whitespace-nowrap rounded-lg px-3 py-2 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-900";
-const activeLinkClass = "bg-stone-900 font-medium text-white shadow-sm";
-const inactiveLinkClass = "text-stone-600 hover:bg-stone-100 hover:text-stone-900";
+  "flex items-center justify-center gap-1.5 rounded-lg border-mark px-0.5 py-2 text-2xs whitespace-nowrap transition-colors sm:gap-2 sm:text-sm lg:justify-start lg:rounded-l-none lg:border-l-[3px] lg:px-3";
+const activeLinkClass = "bg-board-raised font-semibold text-white max-lg:border-b-[3px]";
+const inactiveLinkClass =
+  "text-chalk-muted hover:bg-board-raised hover:text-chalk max-lg:border-b-[3px] max-lg:border-transparent lg:border-transparent";
 
 function NavLink({ item, active }: { item: NavItem; active: boolean }) {
   return (
@@ -18,11 +19,15 @@ function NavLink({ item, active }: { item: NavItem; active: boolean }) {
       aria-current={active ? "page" : undefined}
       className={`${baseLinkClass} ${active ? activeLinkClass : inactiveLinkClass}`}
     >
-      <Icon
-        name={item.icon}
-        className={`size-4 shrink-0 ${active ? "text-white" : "text-stone-400 group-hover:text-stone-600"}`}
-      />
-      {item.label}
+      <Icon name={item.icon} className={`size-4 shrink-0 ${active ? "text-mark" : ""}`} />
+      {item.shortLabel ? (
+        <>
+          <span className="lg:hidden">{item.shortLabel}</span>
+          <span className="hidden lg:inline">{item.label}</span>
+        </>
+      ) : (
+        item.label
+      )}
     </Link>
   );
 }
@@ -41,7 +46,7 @@ export function SidebarNavFallback() {
 function NavList({ isActive }: { isActive: (item: NavItem) => boolean }) {
   return (
     <nav aria-label="Main">
-      <ul className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 md:mx-0 md:flex-col md:overflow-visible md:px-0 md:pb-0">
+      <ul className="grid grid-cols-3 gap-1 md:grid-cols-6 lg:grid-cols-1">
         {NAV_ITEMS.map((item) => (
           <li key={item.href}>
             <NavLink item={item} active={isActive(item)} />

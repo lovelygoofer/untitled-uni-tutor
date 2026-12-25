@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import { CourseWorkspaceRoute } from "@/components/courses/CourseWorkspace";
+import { Loading } from "@/components/ui/Loading";
 
 export const metadata: Metadata = { title: "Course" };
 
@@ -16,7 +17,7 @@ export function generateStaticParams() {
 
 export default function CoursePage() {
   return (
-    <Suspense fallback={<p className="text-sm text-stone-500">Loading course…</p>}>
+    <Suspense fallback={<Loading label="Loading course…" lines={4} />}>
       <CourseWorkspaceRoute />
     </Suspense>
   );

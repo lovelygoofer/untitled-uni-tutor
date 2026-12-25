@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 
 import { Button } from "@/components/ui/Button";
+import { Notice } from "@/components/ui/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
 
 /** Shown when a page fails to render. The sidebar stays usable. */
@@ -20,8 +21,12 @@ export default function ErrorPage({
   return (
     <>
       <PageHeader title="Something went wrong" description="This page could not be displayed." />
-      <p className="mb-4 text-sm break-words text-stone-600">{error.message}</p>
-      <Button onClick={reset}>Try again</Button>
+      <Notice tone="error" role="alert" className="mb-5 max-w-2xl">
+        {error.message}
+      </Notice>
+      <Button variant="primary" size="md" onClick={reset}>
+        Try again
+      </Button>
     </>
   );
 }

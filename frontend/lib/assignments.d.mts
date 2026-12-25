@@ -25,6 +25,12 @@ export const statuses: Status[];
 export const kinds: Kind[];
 export function deadlineTime(value: string | null): number | null;
 export function displayDeadline(value: string | null): string;
+export function formatDay(value: string | null | undefined): string;
+export function formatDeadline(value: string | null): string;
+export function recentWork<T extends { completion_status: Status; completed_at: string | null }>(
+  rows: T[],
+  limit?: number,
+): T[];
 export function filterAssignments(rows: Assignment[], course: string, status: string): Assignment[];
 export function deadlineState(
   row: Pick<Assignment, "personal_deadline" | "completion_status">,

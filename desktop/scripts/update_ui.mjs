@@ -45,7 +45,7 @@ async function connect() {
 }
 
 const { browser, page } = await connect();
-const banner = page.getByRole("region", { name: "App update" });
+const banner = page.getByRole("region", { name: "App update", exact: true });
 const panel = page.locator("section", {
   has: page.getByRole("heading", { name: "App updates" }),
 });

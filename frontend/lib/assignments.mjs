@@ -40,6 +40,13 @@ export function scheduledAssignments(rows, now) {
     .sort((a, b) => deadlineTime(a.personal_deadline) - deadlineTime(b.personal_deadline));
 }
 
+/** Assignments by deadline state, in this order; empty groups are left out (#47). */
+export function groupByDeadline(rows, now) {
+  return ["Overdue", "Upcoming", "Unscheduled", "Closed"]
+    .map((state) => [state, rows.filter((row) => deadlineState(row, now) === state)])
+    .filter(([, items]) => items.length);
+}
+
 export function deadlinePatch(value) {
   if (!value) return { clear_deadline: true };
   const time = deadlineTime(value + "Z");
@@ -105,16 +112,6 @@ export function persistedEditValues(row) {
     deadline: value.endsWith("Z") ? value.slice(0, 16) : "",
     status: row.completion_status,
   };
-}
-
-/** Revert a controlled edit when its write fails, without losing the server error. */
-export async function withRollback(action, rollback) {
-  try {
-    return await action();
-  } catch (error) {
-    rollback();
-    throw error;
-  }
 }
 
 /** The confirmation step is only reachable for records created by the user. */

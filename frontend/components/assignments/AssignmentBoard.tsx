@@ -18,10 +18,10 @@ import {
   deadlineState,
   displayDeadline,
   filterAssignments,
+  groupByDeadline,
   kinds,
   persistedEditValues,
   statuses,
-  withRollback,
   type Assignment,
   type Course,
   type Kind,
@@ -36,17 +36,24 @@ type Data = { assignments: Assignment[]; courses: Course[] };
 type Load =
   { state: "loading" | "unavailable" | "error"; message?: string } | { state: "ready"; data: Data };
 
+type Draft = ReturnType<typeof persistedEditValues>;
+
 function AssignmentEditor({
   row,
+  draft: edited,
+  onDraft: setDraft,
   busy,
   mutate,
 }: {
   row: Assignment;
+  /** Held by the board: a card moves to another group, and remounts, when a deadline passes. */
+  draft: Draft | undefined;
+  onDraft: (draft: Draft | undefined) => void;
   busy: boolean;
   mutate: (action: () => Promise<unknown>) => Promise<boolean | null>;
 }) {
-  const [draft, setDraft] = useState(() => persistedEditValues(row));
   const persisted = persistedEditValues(row);
+  const draft = edited ?? persisted;
   const changed = draft.deadline !== persisted.deadline || draft.status !== persisted.status;
 
   return (
@@ -56,15 +63,13 @@ function AssignmentEditor({
         event.preventDefault();
         if (busy || !changed) return;
         void mutate(() =>
-          withRollback(
-            () =>
-              apiWrite(assignmentPath(row.id), "PATCH", {
-                ...(draft.deadline === persisted.deadline ? {} : deadlinePatch(draft.deadline)),
-                completion_status: draft.status,
-              }),
-            () => setDraft(persistedEditValues(row)),
-          ),
-        );
+          apiWrite(assignmentPath(row.id), "PATCH", {
+            ...(draft.deadline === persisted.deadline ? {} : deadlinePatch(draft.deadline)),
+            completion_status: draft.status,
+          }),
+        ).then((saved) => {
+          if (saved) setDraft(undefined);
+        });
       }}
     >
       <fieldset disabled={busy} className="space-y-2">
@@ -76,12 +81,7 @@ function AssignmentEditor({
             type="datetime-local"
             className={field}
             value={draft.deadline}
-            onChange={(event) =>
-              setDraft((previous) => ({
-                ...previous,
-                deadline: event.target.value,
-              }))
-            }
+            onChange={(event) => setDraft({ ...draft, deadline: event.target.value })}
           />
         </label>
         <label className="block">
@@ -91,12 +91,7 @@ function AssignmentEditor({
             aria-label="Completion status"
             value={draft.status}
             className={field}
-            onChange={(event) =>
-              setDraft((previous) => ({
-                ...previous,
-                status: event.target.value as Status,
-              }))
-            }
+            onChange={(event) => setDraft({ ...draft, status: event.target.value as Status })}
           >
             {statuses.map((item) => (
               <option key={item} value={item}>
@@ -111,6 +106,11 @@ function AssignmentEditor({
         <button type="submit" className={button} disabled={!changed || busy}>
           Save changes
         </button>
+        {changed ? (
+          <button type="button" className={button} onClick={() => setDraft(undefined)}>
+            Revert
+          </button>
+        ) : null}
         {canDelete(row) ? (
           <button
             type="button"
@@ -137,6 +137,7 @@ export function AssignmentBoard() {
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [drafts, setDrafts] = useState<Record<string, Draft | undefined>>({});
   const now = useDeadlineClock();
   const gate = useMemo(() => createMutationGate(), []);
   const requestVersion = useMemo(() => createRequestVersion(), []);
@@ -212,7 +213,7 @@ export function AssignmentBoard() {
         setNotice(
           "Change not confirmed: " +
             (error instanceof Error ? error.message : "Request failed.") +
-            " The form was restored to the last server-confirmed values.",
+            " Your entries are kept: save again, or revert them.",
         );
         return false;
       } finally {
@@ -353,48 +354,59 @@ export function AssignmentBoard() {
             {assignments.length ? "No matching assignments." : "No assignments yet."}
           </p>
         )}
-        <ul className="space-y-3">
-          {rows.map((row) => (
-            <li key={row.id} className="rounded border border-stone-200 p-4">
-              <h3 className="font-semibold">{row.title}</h3>
-              <p>
-                {row.course?.title ??
-                  courses.find((item) => item.id === row.course_id)?.title ??
-                  "Course unavailable"}{" "}
-                · {label(row.kind)}
-              </p>
-              <p>Official deadline: {row.original_deadline ?? "Not supplied"}</p>
-              <p>
-                Personal deadline: {displayDeadline(row.personal_deadline)} ·{" "}
-                {deadlineState(row, now)}
-              </p>
-              <p>
-                Status: {label(row.completion_status)} ·{" "}
-                {row.needs_review ? "Needs review" : "No review flag"}
-              </p>
-              {row.instructions && (
-                <details>
-                  <summary className="cursor-pointer">Assignment instructions</summary>
-                  <p className="mt-2 leading-relaxed whitespace-pre-wrap">{row.instructions}</p>
-                </details>
-              )}
-              {assignmentWorkspaceHref(row.course_id, row.id) &&
-              courses.some((c) => c.id === row.course_id) ? (
-                <Link className="underline" href={assignmentWorkspaceHref(row.course_id, row.id)!}>
-                  Open assignment and submissions
-                </Link>
-              ) : (
-                <p>Course unavailable</p>
-              )}
-              <AssignmentEditor
-                key={JSON.stringify([row.personal_deadline, row.completion_status])}
-                row={row}
-                busy={busy}
-                mutate={mutate}
-              />
-            </li>
-          ))}
-        </ul>
+        {groupByDeadline(rows, now).map(([state, items]) => (
+          <section key={state} aria-label={`${state} assignments`} className="space-y-3">
+            <h3 className="font-semibold">
+              {state} ({items.length})
+            </h3>
+            <ul className="space-y-3">
+              {items.map((row) => (
+                <li key={row.id} className="rounded border border-stone-200 p-4">
+                  <h4 className="font-semibold">{row.title}</h4>
+                  <p>
+                    {row.course?.title ??
+                      courses.find((item) => item.id === row.course_id)?.title ??
+                      "Course unavailable"}{" "}
+                    · {label(row.kind)}
+                  </p>
+                  <p>Official deadline: {row.original_deadline ?? "Not supplied"}</p>
+                  <p>
+                    Personal deadline: {displayDeadline(row.personal_deadline)} ·{" "}
+                    {deadlineState(row, now)}
+                  </p>
+                  <p>
+                    Status: {label(row.completion_status)} ·{" "}
+                    {row.needs_review ? "Needs review" : "No review flag"}
+                  </p>
+                  {row.instructions && (
+                    <details>
+                      <summary className="cursor-pointer">Assignment instructions</summary>
+                      <p className="mt-2 leading-relaxed whitespace-pre-wrap">{row.instructions}</p>
+                    </details>
+                  )}
+                  {assignmentWorkspaceHref(row.course_id, row.id) &&
+                  courses.some((c) => c.id === row.course_id) ? (
+                    <Link
+                      className="underline"
+                      href={assignmentWorkspaceHref(row.course_id, row.id)!}
+                    >
+                      Open assignment and submissions
+                    </Link>
+                  ) : (
+                    <p>Course unavailable</p>
+                  )}
+                  <AssignmentEditor
+                    row={row}
+                    draft={drafts[row.id]}
+                    onDraft={(draft) => setDrafts((all) => ({ ...all, [row.id]: draft }))}
+                    busy={busy}
+                    mutate={mutate}
+                  />
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
       </section>
     </div>
   );

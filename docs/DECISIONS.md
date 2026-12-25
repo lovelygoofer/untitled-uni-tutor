@@ -181,8 +181,13 @@ Specific default models remain open; they live in configuration, not code.
 - **T1 — accepted.** Derive plain/Markdown/code parser hints from `source_name`, otherwise the oldest reference's original filename. Names are metadata only, never paths. Include hints in the extraction fingerprint.
 - **T2 — accepted.** `APP_TEXT_MAX_LINE_CHARS` defaults to 100,000; longer lines are truncated with `line_truncated` and `partial` status. Original files remain unchanged.
 
+## D-025 — Dates in the interface (issue #47)
+**Proposed** in the pull request for #47; accepted when the repository owner merges it. The rules are in `docs/API.md` and `frontend/ASSIGNMENTS.md`.
+- **DL1.** Personal deadlines are entered and shown in UTC on every page, as introduced in PR #87. Daylight saving therefore never skips or repeats a time. The browser's local zone remains possible later; the backend already supports it (`personal_deadline_local`).
+- **DL2.** Planned dates on course pages are calendar dates without a time zone.
+- **DL3.** Deadlines and planned dates are saved only on request, and a failed save keeps what was typed.
+
 ## Open decisions
 - Specific default AI models (configured, not coded; D-016).
 - Detailed CSV schemas and JSON backup format (D-008); local backup/restore is prioritized (D-020, C5).
 - Runtime for code execution, after the feasibility spike (D-018, X2).
-- Zone for personal deadlines in the UI (#47): PR #87 uses UTC on every page, the alternative #47 allows and what the assignment board already did. The browser's local zone with explicit handling of skipped and repeated hours remains possible; the backend supports it (`personal_deadline_local`).

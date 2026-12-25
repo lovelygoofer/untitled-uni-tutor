@@ -11,8 +11,16 @@ daylight-saving ambiguity. This holds on the dashboard, the assignment board, th
 course overview, the course assignment list and both create forms, whatever the
 browser's time zone. Work is labelled Overdue (due now or earlier, as in the backend's
 `deadline_status`), Upcoming, Unscheduled or Closed in text, not only by colour.
+The assignment board groups work under those four headings, so overdue work is never
+listed as upcoming. Both editors save only on request, treat a blank field as "clear",
+keep what was typed when a save fails, and offer Revert.
 `useDeadlineClock` updates those labels every 30 seconds while a page stays open.
-`browser/deadlines.mjs` checks this in four time zones. Official deadlines are read-only source strings.
+`browser/deadlines.mjs` checks this in four time zones.
+
+A **planned date** on a course page is a calendar date (`YYYY-MM-DD`), not an instant. It
+is sent and shown as typed, whatever the time zone, and saved only on request: a date
+input already has a value (year 0002) while the year is being typed. The browser decides
+the field order inside the input, so the saved date is also written out below it. Official deadlines are read-only source strings.
 Completion and skipping use the patch endpoint; only source=user exposes
 deletion. Successful writes reload server records; no optimistic persistence.
 Tests cover pure presentation and request path helpers.

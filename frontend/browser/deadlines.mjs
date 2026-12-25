@@ -51,6 +51,17 @@ async function open(timezoneId) {
       row("done", "Done work", "2026-12-01T00:00:00+00:00", "completed"),
       row("skip", "Skipped work", "2026-12-01T00:00:00+00:00", "skipped"),
     ],
+    item: {
+      id: "s",
+      parent_id: null,
+      title: "Week 1",
+      item_type: "page",
+      source_url: null,
+      personal_scheduled_date: null,
+      completion_status: "not_started",
+      removed_upstream: false,
+    },
+    failWrites: false,
     writes: [],
     reads: 0,
     unexpected: [],
@@ -76,7 +87,7 @@ async function open(timezoneId) {
       resources_total: 0,
       resources_downloaded: 0,
     },
-    syllabus: [],
+    syllabus: [state.item],
     assignments: state.rows,
   });
   await page.route("http://localhost:8000/**", async (route) => {
@@ -91,7 +102,14 @@ async function open(timezoneId) {
     if (method === "OPTIONS") return route.fulfill({ status: 204, headers });
     let json = null;
     const target = state.rows.find((r) => path === "/api/assignments/" + r.id);
-    if (method === "PATCH" && target) {
+    if (method === "PATCH" && state.failWrites)
+      return route.fulfill({ status: 500, headers, json: { error: { code: "x", message: "x" } } });
+    if (method === "PATCH" && path === "/api/syllabus-items/s") {
+      const body = request.postDataJSON();
+      state.writes.push(body);
+      state.item = { ...state.item, personal_scheduled_date: body.personal_scheduled_date ?? null };
+      json = state.item;
+    } else if (method === "PATCH" && target) {
       const { clear_deadline, ...body } = request.postDataJSON();
       state.writes.push(request.postDataJSON());
       Object.assign(target, body, clear_deadline ? { personal_deadline: null } : {});
@@ -185,11 +203,43 @@ try {
     assert.match(compact(await card("Skipped work").innerText()), /000Z · Closed/);
     assert.match(compact(await card("No date").innerText()), /Not set · Unscheduled/);
 
-    // ---- an open board follows the clock too
+    // ---- the board keeps overdue, upcoming, undated and closed work apart
+    const grouped = async () => {
+      const result = {};
+      for (const state of ["Overdue", "Upcoming", "Unscheduled", "Closed"])
+        result[state] = await p
+          .getByRole("region", { name: state + " assignments" })
+          .getByRole("heading", { level: 4 })
+          .allInnerTexts();
+      return result;
+    };
+    assert.deepEqual(await grouped(), {
+      Overdue: ["Past work", "Due soon"],
+      Upcoming: ["Sooner work", "Later work"],
+      Unscheduled: ["No date"],
+      Closed: ["Done work", "Skipped work"],
+    });
+
+    // ---- a failed save keeps what was typed, and Revert restores the saved value
+    const edited = card("Later work").getByLabel("Personal deadline (UTC; blank clears)");
+    state.failWrites = true;
+    await edited.fill("2027-02-01T09:00");
+    await card("Later work").getByRole("button", { name: "Save changes" }).click();
+    await p.getByText(/Change not confirmed/).waitFor();
+    assert.equal(await edited.inputValue(), "2027-02-01T09:00");
+    await card("Later work").getByRole("button", { name: "Revert" }).click();
+    assert.equal(await edited.inputValue(), "2026-12-24T20:00");
+    state.failWrites = false;
+
+    // ---- an open board follows the clock too, without losing an unsaved edit
+    await edited.fill("2027-02-01T09:00");
     await p.clock.fastForward("08:00:00");
     await card("Later work")
       .getByText(/20:00:00\.000Z · Overdue/)
       .waitFor();
+    assert.ok((await grouped()).Overdue.includes("Later work"));
+    assert.equal(await edited.inputValue(), "2027-02-01T09:00", "the edit moved with its card");
+    await card("Later work").getByRole("button", { name: "Revert" }).click();
 
     // ---- editing in the course workspace: the typed time is UTC, never shifted
     await p.goto(APP + "/courses/c?section=assignments");
@@ -227,6 +277,34 @@ try {
     await past.getByRole("button", { name: "Save / retry" }).click();
     await past.getByText("Saved: Not set (UTC)").waitFor();
     assert.deepEqual(state.writes.at(-1), { clear_deadline: true });
+
+    // ---- a planned date is a calendar date: typed by keyboard, saved once, never moved
+    await p.goto(APP + "/courses/c?section=syllabus");
+    const planned = p.getByLabel("Planned date for Week 1", { exact: true });
+    const before = state.writes.length;
+    for (const [keys, date] of [
+      ["01012027", "2027-01-01"],
+      ["12312027", "2027-12-31"],
+    ]) {
+      await planned.focus();
+      await p.keyboard.type(keys, { delay: 20 });
+      assert.equal(await planned.inputValue(), date, zone);
+      await p.keyboard.press("Enter");
+      await p.getByText(`Planned: ${date} (year-month-day)`).waitFor();
+      assert.deepEqual(state.writes.at(-1), { personal_scheduled_date: date }, zone);
+    }
+    assert.equal(state.writes.length, before + 2, "nothing is saved while typing");
+    await p.reload();
+    await p.getByText("Planned: 2027-12-31 (year-month-day)").waitFor();
+    assert.equal(await planned.inputValue(), "2027-12-31");
+    await planned.fill("");
+    await p.getByRole("button", { name: "Revert planned date for Week 1" }).click();
+    assert.equal(await planned.inputValue(), "2027-12-31");
+    await planned.fill("");
+    await p.getByRole("button", { name: "Save planned date for Week 1" }).click();
+    await p.getByText("Planned: not set").waitFor();
+    assert.deepEqual(state.writes.at(-1), { clear_scheduled_date: true });
+    await p.goto(APP + "/courses/c?section=assignments");
 
     // ---- a new assignment's deadline is UTC as well
     await p.getByLabel("New assignment").fill("New work");

@@ -1,6 +1,6 @@
 # Untitled Uni Tutor
 
-**Version 1.0** · **A personal, local-first university learning workspace.**
+**Version 1.0 baseline · Version 1.2.0 feature work merged; release pending** · **A personal, local-first university learning workspace.**
 
 Untitled Uni Tutor turns individual university courses into a structured, self-paced study environment. Import a course, organize its syllabus and learning materials, manage assignments and deadlines, submit your work, and use optional AI tools to help you understand material and review your progress.
 
@@ -111,7 +111,7 @@ The app's software license does not replace or override the license of any impor
 | [Architecture](docs/ARCHITECTURE.md) | Application structure and technical design |
 | [HTTP API](docs/API.md) | Local API endpoints and security model |
 | [Decisions](docs/DECISIONS.md) | Recorded product and technical decisions |
-| [Version 2.0 plan](docs/V2-OPEN-COURSE-LIBRARY-PLAN.md) | Future expansion into a multi-provider open university course library |
+| [Version 1.2.0 release status](docs/V1.2.0-RELEASE-STATUS.md) | Merged UI redesign and signed updater; remaining release steps |\n| [Version 2.0 plan](docs/V2-OPEN-COURSE-LIBRARY-PLAN.md) | Future expansion into a multi-provider open university course library |
 
 ## For contributors
 

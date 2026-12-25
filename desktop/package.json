@@ -1,6 +1,6 @@
 {
   "name": "untitled-uni-tutor-desktop",
-  "version": "0.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "Windows desktop shell (Tauri) around the existing frontend and backend (#54).",
   "scripts": {

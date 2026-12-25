@@ -201,7 +201,7 @@ The installer is written to `desktop\src-tauri\target\release\bundle\nsis\`. Use
 options:
 - `--skip-frontend` / `--skip-backend`: reuse earlier build steps.
 - `--no-bundle`: compile the shell without an installer.
-- `--version 0.1.1`: build an upgrade installer for testing.
+- `--version X.Y.Z`: build an installer at another version, for testing upgrades (CI uses the next patch version: `python desktop/scripts/version.py current --next-patch`).
 
 Two checks you can run without the shell:
 - `desktop\src-tauri\backend-dist\uut-backend.exe --self-check` parses a generated
@@ -219,7 +219,7 @@ folder while the app is open.
 | Backend unit and integration | `backend/tests/test_desktop.py` (Linux and Windows CI) | Data folder and path confinement; `settings.env` can't move data or widen access; lock; create, keep, migrate with backup; newer and foreign databases refused untouched; frontend routing and path traversal; U5 checks with the frontend mounted; and a real backend process: start, migrate, refuse a second copy, write, stop on stdin close, restart, data kept. |
 | Frontend unit | `frontend/tests/desktop.test.mjs` | Course id taken from the URL in the static build. |
 | Packaging checks | `.github/workflows/desktop.yml` | Builds the installer on `windows-latest`. Runs the frozen backend's `--self-check`. Scans the bundle and the frontend export for planted secrets, databases and `.env` files. |
-| Real installation on Windows | `desktop/scripts/windows_smoke.py` in the same workflow | Silent install, Start Menu shortcut, launch from the installed exe, ready, migration backup, 127.0.0.1-only listener, U5 checks, the frontend saving a change through the bundled backend (`ui_check.mjs`), closing the window stops the backend, relaunch keeps data, a second copy is refused, silent upgrade to 0.1.1 keeps data, installed files and logs hold no secrets, no key on the backend command line, uninstall keeps the data folder. |
+| Real installation on Windows | `desktop/scripts/windows_smoke.py` in the same workflow | Silent install, Start Menu shortcut, launch from the installed exe, ready, migration backup, 127.0.0.1-only listener, U5 checks, the frontend saving a change through the bundled backend (`ui_check.mjs`), closing the window stops the backend, relaunch keeps data, a second copy is refused, silent upgrade to the next patch version keeps data, installed files and logs hold no secrets, no key on the backend command line, uninstall keeps the data folder. |
 
 | In-app updates on Windows | `desktop/scripts/windows_update_check.py` in the same workflow | With a throwaway signing key and a local release server: the update service is down at startup (the app works, no banner), no release, malformed metadata, same version, an update signed by another key (refused), an interrupted download (refused), **Later**, then a real update confirmed in Settings: the app closes, the installer runs, the new version reopens and reports it, and the database, files, progress and `settings.env` are unchanged. See [RELEASING.md](RELEASING.md). |
 | Update UI logic | `frontend/tests/updates.test.mjs` | When the banner appears, what Settings says, progress, and that failed automatic checks never interrupt. |

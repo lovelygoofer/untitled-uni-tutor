@@ -6,6 +6,8 @@ rewrites them when a release is prepared.
 
 import importlib.util
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -64,3 +66,21 @@ def test_a_partial_bump_is_reported(copy):
     problems = tool.check(None)
     assert problems and problems[0] == "versions differ:"
     assert any(p.startswith("frontend/package.json:version: 9") for p in problems)
+
+
+def test_current_prints_the_version_and_the_next_patch(copy):
+    """CI builds its update-test installer at the next patch version (always newer)."""
+    tool, root = copy
+    tool.set_version("1.2.0")
+    script = REPO / "desktop/scripts/version.py"
+    # The script finds the repository from its own location, so run a copy inside root.
+    (root / "desktop/scripts").mkdir(parents=True, exist_ok=True)
+    shutil.copy2(script, root / "desktop/scripts/version.py")
+    run = lambda *a: subprocess.run(  # noqa: E731
+        [sys.executable, str(root / "desktop/scripts/version.py"), "current", *a],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    assert run() == "1.2.0"
+    assert run("--next-patch") == "1.2.1"

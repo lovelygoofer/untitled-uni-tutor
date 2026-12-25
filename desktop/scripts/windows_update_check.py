@@ -1,7 +1,7 @@
 """End-to-end check of in-app updates on a real Windows machine.
 
     python desktop/scripts/windows_update_check.py --installer OLD.exe --update NEW.exe
-        --update-version 0.1.1 --foreign-signature OTHER.sig --ui desktop/scripts/update_ui.mjs
+        --update-version 1.2.1 --foreign-signature OTHER.sig --ui desktop/scripts/update_ui.mjs
         [--screenshots DIR]
 
 Used by .github/workflows/desktop.yml after windows_smoke.py, on a disposable runner.

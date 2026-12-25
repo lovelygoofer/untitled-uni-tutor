@@ -1,6 +1,6 @@
 """Database engine and session management."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -39,6 +39,17 @@ def get_engine() -> Engine:
 @lru_cache
 def get_session_factory() -> sessionmaker[Session]:
     return sessionmaker(bind=get_engine(), autoflush=False, expire_on_commit=False)
+
+
+def session_dependency(engine: Engine) -> Callable[[], Iterator[Session]]:
+    """A ``get_db`` replacement that uses ``engine`` instead of the shared one."""
+    factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+
+    def get_engine_db() -> Iterator[Session]:
+        with factory() as session:
+            yield session
+
+    return get_engine_db
 
 
 def get_db() -> Iterator[Session]:

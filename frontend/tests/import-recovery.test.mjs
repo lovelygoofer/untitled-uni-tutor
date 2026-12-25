@@ -6,6 +6,7 @@ import {
   createRequestTracker,
   importAction,
   isNotFound,
+  matchLabel,
   recoverableStatuses,
   searchResultsFor,
   visibleImportRuns,
@@ -98,4 +99,18 @@ test("navigation invalidates an in-flight mutation result", async () => {
   tracker.invalidate();
   finish();
   assert.equal(await apply, false);
+});
+
+test("search results say how they matched", () => {
+  const edition = (match, course_number) => ({ match, course_number });
+  for (const query of ["18.01", "18-01", " 18 01 "])
+    assert.equal(matchLabel(edition("exact", "18.01"), query), "Exact course number");
+  assert.equal(
+    matchLabel(edition("exact", "6.042J"), " 18.062J "),
+    "Cross-listed: 18.062J is another number for this course",
+  );
+  assert.equal(matchLabel(edition("related", "18.01SC"), "18.01"), "Related course");
+  assert.equal(matchLabel(edition("title", "18.01"), "calculus"), "Title match");
+  assert.equal(matchLabel(edition("url", "18.01"), "https://x"), "From the address you entered");
+  assert.equal(matchLabel(edition(undefined, "18.01"), "18.01"), null);
 });

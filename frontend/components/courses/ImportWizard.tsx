@@ -17,6 +17,7 @@ import {
   createPollConnection,
   createRequestTracker,
   isNotFound,
+  matchLabel,
   searchResultsFor,
 } from "@/lib/import-recovery.mjs";
 import {
@@ -88,9 +89,11 @@ function PrimaryButton(props: React.ButtonHTMLAttributes<HTMLButtonElement>) {
 
 function EditionCard({
   edition,
+  query,
   onChoose,
 }: {
   edition: EditionCandidate;
+  query: string;
   onChoose: (e: EditionCandidate) => void;
 }) {
   return (
@@ -104,6 +107,12 @@ function EditionCard({
             {[edition.term, edition.year].filter(Boolean).join(" ") || "Term unknown"}
             {edition.level ? ` · ${edition.level}` : ""}
             {edition.instructors.length ? ` · ${edition.instructors.join(", ")}` : ""}
+          </p>
+          <p className="mt-1 text-xs font-medium text-stone-700">
+            {matchLabel(edition, query)}
+            {edition.extra_course_numbers?.length
+              ? ` · also listed as ${edition.extra_course_numbers.join(", ")}`
+              : ""}
           </p>
           {edition.note ? <p className="mt-1 text-xs text-amber-800">{edition.note}</p> : null}
           {safeSourceUrl(edition.source_url) ? (
@@ -219,6 +228,7 @@ function SearchStep({
             <EditionCard
               key={edition.provider_course_uid}
               edition={edition}
+              query={resultQuery}
               onChoose={(choice) => {
                 if (searchResultsFor(query, resultQuery, results)?.includes(choice))
                   onChoose(choice);
@@ -720,6 +730,10 @@ function ReportPanel({ run }: { run: ImportRun }) {
 
 // ---------------------------------------------------------------- wizard
 
+// The last search, so leaving the importer and coming back does not repeat a slow search.
+// Kept in memory only: a reload starts empty, with the query still in the address.
+let lastSearch: { query: string; results: EditionCandidate[] } | null = null;
+
 export function ImportWizard() {
   const router = useRouter();
   const params = useSearchParams();
@@ -734,9 +748,11 @@ export function ImportWizard() {
   const [pollError, setPollError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
-  const [query, setQuery] = useState(() => params.get("q") ?? "");
-  const [results, setResults] = useState<EditionCandidate[] | null>(null);
-  const [resultQuery, setResultQuery] = useState("");
+  const [query, setQuery] = useState(() => params.get("q") ?? lastSearch?.query ?? "");
+  const [results, setResults] = useState<EditionCandidate[] | null>(
+    () => lastSearch?.results ?? null,
+  );
+  const [resultQuery, setResultQuery] = useState(() => lastSearch?.query ?? "");
   const restoreTracker = useRef(createRequestTracker());
   const pollTracker = useRef(createRequestTracker());
   const pollConnection = useRef(createPollConnection());
@@ -915,6 +931,7 @@ export function ImportWizard() {
       results={results}
       resultQuery={resultQuery}
       onResults={(submitted, candidates) => {
+        lastSearch = { query: submitted, results: candidates };
         setResultQuery(submitted);
         setResults(candidates);
       }}

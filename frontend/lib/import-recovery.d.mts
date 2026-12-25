@@ -15,6 +15,10 @@ export function searchResultsFor<T>(
   resultQuery: string,
   results: T[] | null,
 ): T[] | null;
+export function matchLabel(
+  edition: { match?: string; course_number: string },
+  query: string,
+): string | null;
 export function isNotFound(error: unknown): boolean;
 export function createPollConnection(): {
   fail(reason: string): string;

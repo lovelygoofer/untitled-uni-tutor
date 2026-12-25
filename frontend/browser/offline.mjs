@@ -246,7 +246,15 @@ async function fixture() {
     } else if (path === "/api/syllabus-items/s1" && method === "PATCH") {
       state.syllabus = { ...state.syllabus, ...body };
       reply = { json: state.syllabus };
-    } else if (path === "/api/assignments/a/submissions") reply = { json: { submissions: [] } };
+    } else if (path === "/api/submissions/limits")
+      reply = {
+        json: {
+          max_file_bytes: 52428800,
+          max_file_size_text: "50 MiB",
+          max_files_per_submission: 50,
+        },
+      };
+    else if (path === "/api/assignments/a/submissions") reply = { json: { submissions: [] } };
     if (!reply) {
       state.unexpected.push(method + " " + path);
       reply = { status: 404, json: { error: { code: "not_found", message: "x", details: null } } };

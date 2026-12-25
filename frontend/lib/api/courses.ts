@@ -2,6 +2,8 @@
 
 import { apiDelete, apiGet, apiPatch, apiPost, apiUrl } from "@/lib/api/client";
 
+import type { UploadLimits } from "@/lib/uploads.mjs";
+
 export interface EditionCandidate {
   provider: string;
   provider_course_uid: string;
@@ -340,6 +342,9 @@ export interface SubmissionFile {
   size_bytes: number;
   detected_kind: string | null;
   extraction_status: string;
+  /** Why there is no full text; reported apart from the upload, which succeeded. */
+  extraction_error?: { code: string | null; message: string | null } | null;
+  extraction_retryable?: boolean;
   extraction_id: string | null;
   created_at: string;
 }
@@ -359,6 +364,7 @@ export const listSubmissions = (assignmentId: string) =>
   apiGet<{ submissions: Submission[] }>(`/api/assignments/${assignmentId}/submissions`);
 export const openDraft = (assignmentId: string) =>
   apiPost<Submission>(`/api/assignments/${assignmentId}/submissions`, {});
+export const getUploadLimits = () => apiGet<UploadLimits>("/api/submissions/limits");
 /** Base64 of a file's bytes, for the JSON upload body (the API is JSON-only, U5). */
 async function fileToBase64(file: File): Promise<string> {
   const bytes = new Uint8Array(await file.arrayBuffer());

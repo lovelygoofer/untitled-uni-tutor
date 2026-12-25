@@ -77,3 +77,23 @@ export function createPollConnection() {
     },
   };
 }
+
+/**
+ * Why a search result was found, in words (#49). A course number can match exactly, as
+ * another department's number for the same course, or only as a related variant.
+ */
+export function matchLabel(edition, query) {
+  const key = (value) =>
+    String(value ?? "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, "");
+  if (edition.match === "exact")
+    return key(edition.course_number) === key(query)
+      ? "Exact course number"
+      : `Cross-listed: ${query.trim()} is another number for this course`;
+  return (
+    { related: "Related course", title: "Title match", url: "From the address you entered" }[
+      edition.match
+    ] ?? null
+  );
+}

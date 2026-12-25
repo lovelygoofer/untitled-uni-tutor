@@ -10,6 +10,7 @@ import {
   discardSubmissionDraft,
   formatBytes,
   getSubmissionText,
+  getUploadLimits,
   listSubmissions,
   openDraft,
   removeSubmissionFile,
@@ -21,6 +22,7 @@ import {
 } from "@/lib/api/courses";
 
 import { createMutationGate } from "@/lib/assignments.mjs";
+import { uploadLimitText, uploadProblem, type UploadLimits } from "@/lib/uploads.mjs";
 import {
   canSubmitAttempt,
   initializeWriting,
@@ -95,7 +97,8 @@ function FileRow({
             Show text
           </button>
         ) : null}
-        {["interrupted", "failed"].includes(file.extraction_status) ? (
+        {(file.extraction_retryable ??
+        ["interrupted", "failed"].includes(file.extraction_status)) ? (
           <button
             type="button"
             className="text-xs text-stone-700 underline"
@@ -118,6 +121,11 @@ function FileRow({
           </button>
         ) : null}
       </div>
+      {file.extraction_error?.message ? (
+        <p className="text-xs text-amber-800">
+          The file is saved. Reading its text: {file.extraction_error.message}
+        </p>
+      ) : null}
       {textLoading ? <p role="status">Loading extracted text…</p> : null}
       {textError ? <p role="alert">{textError}</p> : null}
       {text ? (
@@ -199,6 +207,21 @@ function AssignmentSubmissionPanel({
     };
   }, [assignmentId, reloadKey, busy]);
 
+  const [limits, setLimits] = useState<UploadLimits | null | undefined>(undefined);
+  useEffect(() => {
+    let cancelled = false;
+    getUploadLimits()
+      .then((value) => {
+        if (!cancelled) setLimits(value);
+      })
+      .catch(() => {
+        if (!cancelled) setLimits(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // Text extraction runs in the background; check again until it has finished.
   useEffect(() => {
     const delay = pollDelay(pollAgain, busy || reading, Boolean(loadError));
@@ -226,6 +249,13 @@ function AssignmentSubmissionPanel({
       setBusy(false);
       onBusyChange?.(false);
     }
+  }
+
+  /** Whether the files fit the configured limits; says why when they do not. */
+  function withinLimits(files: FileList | null): boolean {
+    const problem = uploadProblem([...(files ?? [])], limits ?? null, draft?.files.length ?? 0);
+    if (problem) setError(problem);
+    return problem === null;
   }
 
   async function ensureDraft(): Promise<Submission> {
@@ -269,15 +299,14 @@ function AssignmentSubmissionPanel({
             className="sr-only"
             disabled={busy || reading || disabled || !writingReady || submissions === null}
             onChange={(e) => {
-              onFiles(e.target.files);
+              if (withinLimits(e.target.files)) onFiles(e.target.files);
               e.target.value = "";
             }}
           />
         </label>
       </div>
       <p className="text-xs text-stone-600">
-        Default server upload limit: 50 MiB per file; your installation may configure a different
-        limit.
+        {limits === undefined ? "Checking upload limits…" : uploadLimitText(limits)}
       </p>
       <label className="mt-2 block text-xs text-stone-600">
         <span className="block">Or type your answer (Markdown, LaTeX allowed)</span>

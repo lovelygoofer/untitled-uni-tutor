@@ -71,7 +71,7 @@ function Row({
   const [submissionBusy, setSubmissionBusy] = useState(false);
   const edit = deadlineEdit(a.personal_deadline, draft);
   const rowRef = useRef<HTMLLIElement>(null);
-  useKeepFocus(rowRef, busy);
+  const rememberFocus = useKeepFocus(rowRef, busy);
   const [refreshError, setRefreshError] = useState<string | null>(null);
 
   async function refreshSubmitted() {
@@ -85,6 +85,7 @@ function Row({
 
   async function run(action: () => Promise<void>) {
     if (submissionBusy || gate.isBusy()) return;
+    rememberFocus();
     setBusy(true);
     setError(null);
     try {

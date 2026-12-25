@@ -197,12 +197,13 @@ function SyllabusRow({
   const gate = useMemo(() => createMutationGate(), []);
   const [pending, setPending] = useState(false);
   const rowRef = useRef<HTMLLIElement>(null);
-  useKeepFocus(rowRef, pending);
+  const rememberFocus = useKeepFocus(rowRef, pending);
   const done = item.completion_status === "completed";
   const { current, removed } = splitRemoved(resources);
 
   async function update(body: Parameters<typeof patchSyllabusItem>[1]) {
     if (gate.isBusy()) return;
+    rememberFocus();
     setPending(true);
     setError(null);
     try {

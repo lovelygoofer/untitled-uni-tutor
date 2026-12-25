@@ -172,6 +172,11 @@ try {
     return route.fulfill({ headers, json });
   });
 
+  /** What has focus and whether the page itself has it, for failure messages. */
+  const active = () =>
+    page.evaluate(
+      () => `active: ${document.activeElement?.outerHTML.slice(0, 200)}; ${document.hasFocus()}`,
+    );
   const focused = (target) => target.evaluate((el) => el === document.activeElement);
   /** Tab until the target has focus; `shown` is the element that must draw the outline. */
   async function tabTo(target, shown = target) {
@@ -244,7 +249,9 @@ try {
     .waitForFunction(() => document.activeElement?.checked === true, null, {
       timeout: 5000,
     })
-    .catch(() => assert.fail("syllabus checkbox: focus was lost after saving"));
+    .catch(async () =>
+      assert.fail("syllabus checkbox: focus was lost after saving; " + (await active())),
+    );
   await keepsFocus(done, "syllabus checkbox");
   for (const name of ["Lectures", "Resources", "Ask", "Overview"]) {
     await section(new RegExp("^" + name)).click();

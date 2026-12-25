@@ -43,6 +43,8 @@ export interface UpdateSettings {
   detail: string | null;
   canCheck: boolean;
   canInstall: boolean;
+  /** The detail explains a failure (show it as a notice). */
+  problem: boolean;
 }
 
 export const COMMANDS: Readonly<{

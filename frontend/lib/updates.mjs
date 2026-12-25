@@ -145,7 +145,7 @@ export function settingsFor(status, now = Date.now()) {
     };
   }
   const checked = formatChecked(status.lastChecked, now);
-  const base = { canCheck: !isBusy(status), canInstall: false };
+  const base = { canCheck: !isBusy(status), canInstall: false, problem: false };
   switch (status.state) {
     case "disabled":
       return {
@@ -160,14 +160,17 @@ export function settingsFor(status, now = Date.now()) {
       return { ...base, tone: "neutral", label: "Checking…", detail: null };
     case "upToDate":
       return { ...base, tone: "ok", label: "Up to date", detail: checked };
-    case "available":
+    case "available": {
+      const failed = Boolean(status.error && !status.error.background);
       return {
         ...base,
         canInstall: true,
+        problem: failed,
         tone: "warning",
         label: `Version ${status.availableVersion} available`,
-        detail: status.error && !status.error.background ? status.error.message : checked,
+        detail: failed ? status.error.message : checked,
       };
+    }
     case "downloading":
       return { ...base, tone: "neutral", label: "Downloading…", detail: progress(status).label };
     case "installing":
@@ -180,6 +183,7 @@ export function settingsFor(status, now = Date.now()) {
     case "error":
       return {
         ...base,
+        problem: true,
         tone: "warning",
         label: "Couldn't check",
         detail:

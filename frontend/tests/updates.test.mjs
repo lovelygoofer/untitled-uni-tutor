@@ -43,6 +43,7 @@ test("a failed automatic check never shows a banner; Settings explains it", () =
   assert.equal(view.label, "Couldn't check");
   assert.match(view.detail, /Couldn't reach the update service/);
   assert.equal(view.canCheck, true, "the user can try again");
+  assert.equal(view.problem, true, "shown as a notice");
 });
 
 test("an available update shows both versions and asks before installing", () => {
@@ -55,6 +56,16 @@ test("an available update shows both versions and asks before installing", () =>
   const settings = settingsFor(status({ state: "available", availableVersion: "1.2.0" }));
   assert.equal(settings.canInstall, true);
   assert.equal(settings.label, "Version 1.2.0 available");
+  assert.equal(settings.problem, false, "a plain 'checked' line, not a notice");
+  const failed = settingsFor(
+    status({
+      state: "available",
+      availableVersion: "1.2.0",
+      error: { stage: "download", message: "interrupted", background: false },
+    }),
+  );
+  assert.equal(failed.problem, true);
+  assert.equal(failed.detail, "interrupted");
 });
 
 test("'Later' hides the banner but Settings still offers the update", () => {

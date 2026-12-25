@@ -2,15 +2,18 @@
 
 import { useAppUpdates } from "@/components/desktop/useAppUpdates";
 import { Button } from "@/components/ui/Button";
+import { Notice } from "@/components/ui/Notice";
 import { Panel } from "@/components/ui/Panel";
 import { StatusIndicator } from "@/components/ui/StatusIndicator";
-import { settingsFor } from "@/lib/updates.mjs";
+import { bannerFor, settingsFor } from "@/lib/updates.mjs";
 
 /** "App updates" in Settings: version, status and a manual check (desktop app only). */
 export function UpdateSettings() {
   const { status, actionError, check, install } = useAppUpdates();
   if (!status) return null;
   const view = settingsFor(status);
+  // One primary action per view: the banner's, when it is showing.
+  const bannerOffersInstall = bannerFor(status)?.actions.includes("install") ?? false;
   return (
     <Panel
       title="App updates"
@@ -29,15 +32,23 @@ export function UpdateSettings() {
           </>
         ) : null}
       </dl>
-      {view.detail ? <p className="mt-3 text-xs text-muted">{view.detail}</p> : null}
+      {view.detail ? (
+        view.problem ? (
+          <Notice tone="warning" role="status" className="mt-3">
+            {view.detail}
+          </Notice>
+        ) : (
+          <p className="mt-3 text-xs text-muted">{view.detail}</p>
+        )
+      ) : null}
       {actionError ? (
-        <p role="alert" className="mt-2 text-xs text-danger">
+        <Notice tone="error" role="alert" className="mt-2">
           {actionError}
-        </p>
+        </Notice>
       ) : null}
       <div className="mt-4 flex flex-wrap gap-2">
         {view.canInstall ? (
-          <Button variant="primary" onClick={install}>
+          <Button variant={bannerOffersInstall ? "secondary" : "primary"} onClick={install}>
             Download and install
           </Button>
         ) : null}

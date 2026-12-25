@@ -42,3 +42,14 @@ export async function submittedAssignment(assignment, loadCourse) {
   if (!saved) throw new Error("Assignment no longer available.");
   return saved;
 }
+
+/**
+ * A planned date is a calendar date, not an instant: it stays the text YYYY-MM-DD and
+ * never goes through Date, so no time zone can move it to another day (#47).
+ */
+export function plannedDatePatch(value) {
+  if (!value) return { clear_scheduled_date: true };
+  // Date inputs report years such as 0002 while a year is still being typed.
+  if (!/^[12]\d{3}-\d{2}-\d{2}$/.test(value)) throw new Error("Enter a date with a 4-digit year.");
+  return { personal_scheduled_date: value };
+}

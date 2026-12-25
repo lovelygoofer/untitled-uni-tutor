@@ -15,6 +15,9 @@ export function saveDeadline(
   patch: (body: Parameters<typeof patchAssignment>[1]) => Promise<Assignment>,
   reset: () => void,
 ): Promise<Assignment>;
+export function plannedDatePatch(
+  value: string,
+): { clear_scheduled_date: true } | { personal_scheduled_date: string };
 export function submittedAssignment(
   assignment: Assignment,
   loadCourse: (id: string) => Promise<CourseWorkspace>,

@@ -36,7 +36,7 @@ import {
   displayDeadline,
   scheduledAssignments,
 } from "@/lib/assignments.mjs";
-import { updateCoursework, replaceRecord } from "@/lib/coursework.mjs";
+import { plannedDatePatch, updateCoursework, replaceRecord } from "@/lib/coursework.mjs";
 import { deadlineTarget } from "@/lib/dashboard.mjs";
 import { aiTaskNotice } from "@/lib/study.mjs";
 import { OFFLINE_IMPORT } from "@/lib/connectivity.mjs";
@@ -199,6 +199,9 @@ function SyllabusRow({
   const rowRef = useRef<HTMLLIElement>(null);
   const rememberFocus = useKeepFocus(rowRef, pending);
   const done = item.completion_status === "completed";
+  const savedDate = item.personal_scheduled_date ?? "";
+  const [dateDraft, setDateDraft] = useState<string | null>(null);
+  const dateChanged = dateDraft !== null && dateDraft !== savedDate;
   const { current, removed } = splitRemoved(resources);
 
   async function update(body: Parameters<typeof patchSyllabusItem>[1]) {
@@ -208,6 +211,23 @@ function SyllabusRow({
     setError(null);
     try {
       await gate.run(async () => onChange(await patchSyllabusItem(item.id, body)));
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  /** Saved on request only: while a year is being typed, the input already has a value. */
+  async function savePlannedDate(value: string) {
+    if (gate.isBusy()) return;
+    setPending(true);
+    setError(null);
+    try {
+      await gate.run(async () => {
+        onChange(await patchSyllabusItem(item.id, plannedDatePatch(value)));
+        setDateDraft(null);
+      });
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -243,24 +263,56 @@ function SyllabusRow({
             <span className="ml-2 text-xs text-amber-700">removed from source</span>
           ) : null}
         </button>
-        <label className="text-xs text-stone-500">
-          <span className="sr-only">Planned date for {item.title}</span>
-          <input
-            type="date"
-            className="rounded border border-stone-200 px-1.5 py-0.5 text-xs"
-            disabled={pending}
-            value={item.personal_scheduled_date ?? ""}
-            onChange={(e) =>
-              update(
-                e.target.value
-                  ? { personal_scheduled_date: e.target.value }
-                  : { clear_scheduled_date: true },
-              )
-            }
-          />
-        </label>
+        <form
+          className="text-xs text-stone-500"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (dateChanged) void savePlannedDate(dateDraft);
+          }}
+        >
+          <label>
+            <span className="sr-only">Planned date for {item.title}</span>
+            <input
+              type="date"
+              className="rounded border border-stone-200 px-1.5 py-0.5 text-xs"
+              disabled={pending}
+              value={dateDraft ?? savedDate}
+              onChange={(e) => setDateDraft(e.target.value)}
+            />
+          </label>
+          {/* The input's own order depends on the browser, so the saved date is spelled out. */}
+          <span className="block">
+            Planned: {savedDate ? `${savedDate} (year-month-day)` : "not set"}
+          </span>
+          {dateChanged ? (
+            <span className="flex flex-wrap items-center gap-1">
+              {dateDraft ? "Unsaved" : "Unsaved: blank clears"}
+              <Button
+                type="submit"
+                disabled={pending}
+                aria-label={`Save planned date for ${item.title}`}
+              >
+                Save
+              </Button>
+              <Button
+                disabled={pending}
+                aria-label={`Revert planned date for ${item.title}`}
+                onClick={() => {
+                  setDateDraft(null);
+                  setError(null);
+                }}
+              >
+                Revert
+              </Button>
+            </span>
+          ) : null}
+        </form>
       </div>
-      {error ? <p className="text-xs text-red-700">{error}</p> : null}
+      {error ? (
+        <p role="alert" className="text-xs text-red-700">
+          {error}
+        </p>
+      ) : null}
       {open ? (
         <div className="mt-2 ml-2 min-w-0 rounded-lg bg-stone-50 p-3">
           {item.description ? <p className="text-sm text-stone-700">{item.description}</p> : null}

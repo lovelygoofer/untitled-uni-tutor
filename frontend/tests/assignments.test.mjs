@@ -10,11 +10,11 @@ import {
   createMutationGate,
   createRequestVersion,
   persistedEditValues,
-  withRollback,
   deadlinePatch,
   deadlineState,
   displayDeadline,
   filterAssignments,
+  groupByDeadline,
   scheduledAssignments,
 } from "../lib/assignments.mjs";
 
@@ -84,28 +84,46 @@ test("overlapping writes are rejected synchronously and the gate releases afterw
   assert.deepEqual(await gate.run(async () => "next"), { started: true, value: "next" });
 });
 
-test("failed write releases the lock and restores the last persisted edit", async () => {
+test("failed write releases the lock, and saved values stay available to revert to", async () => {
   const gate = createMutationGate();
-  const server = {
-    personal_deadline: "2026-12-30T08:00:00Z",
-    completion_status: "not_started",
-  };
-  let draft = { deadline: "2027-01-03T10:00", status: "completed" };
   await assert.rejects(
-    gate.run(() =>
-      withRollback(
-        async () => {
-          throw new Error("backend rejected deadline");
-        },
-        () => {
-          draft = persistedEditValues(server);
-        },
-      ),
-    ),
+    gate.run(async () => {
+      throw new Error("backend rejected deadline");
+    }),
     /backend rejected deadline/,
   );
-  assert.deepEqual(draft, { deadline: "2026-12-30T08:00", status: "not_started" });
   assert.equal(gate.isBusy(), false);
+  const server = { personal_deadline: "2026-12-30T08:00:00Z", completion_status: "not_started" };
+  assert.deepEqual(persistedEditValues(server), {
+    deadline: "2026-12-30T08:00",
+    status: "not_started",
+  });
+});
+
+test("work is grouped by deadline state, never overdue under upcoming", () => {
+  const now = Date.parse("2026-12-24T12:00:00Z");
+  const row = (id, personal_deadline, completion_status = "not_started") => ({
+    id,
+    personal_deadline,
+    completion_status,
+  });
+  const ids = (rows) => groupByDeadline(rows, now).map(([s, r]) => [s, r.map((x) => x.id)]);
+  assert.deepEqual(
+    ids([
+      row("done", "2026-12-01T00:00:00Z", "completed"),
+      row("past", "2026-12-24T12:00:00Z"),
+      row("next", "2026-12-24T12:00:01Z"),
+      row("none", null),
+      row("skipped", null, "skipped"),
+    ]),
+    [
+      ["Overdue", ["past"]],
+      ["Upcoming", ["next"]],
+      ["Unscheduled", ["none"]],
+      ["Closed", ["done", "skipped"]],
+    ],
+  );
+  assert.deepEqual(ids([]), []);
 });
 
 test("stale refresh responses cannot replace newer server state", () => {

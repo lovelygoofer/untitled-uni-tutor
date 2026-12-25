@@ -188,7 +188,7 @@ function Row({
           ) : null}
         </div>
         <label className="text-xs text-stone-600">
-          <span className="block">My deadline (UTC)</span>
+          <span className="block">My deadline (UTC; blank clears)</span>
           <input
             type="datetime-local"
             className={`max-w-full rounded border border-stone-300 px-2 py-1 text-xs ${deadlineTone(a, now)}`}

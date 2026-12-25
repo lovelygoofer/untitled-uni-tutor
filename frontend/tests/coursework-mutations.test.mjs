@@ -7,6 +7,7 @@ import {
   saveDeadline,
   submittedAssignment,
   updateCoursework,
+  plannedDatePatch,
 } from "../lib/coursework.mjs";
 
 for (const collection of ["assignments", "syllabus"]) {
@@ -258,4 +259,11 @@ test("workspace deadline uses UTC across offsets and daylight saving transitions
       assert.equal(deadlineEdit(saved.personal_deadline, null).value, typed, zone);
     }
   }
+});
+
+test("a planned date is sent as typed, and half-typed years are refused", () => {
+  assert.deepEqual(plannedDatePatch("2027-01-01"), { personal_scheduled_date: "2027-01-01" });
+  assert.deepEqual(plannedDatePatch(""), { clear_scheduled_date: true });
+  for (const partial of ["0002-03-14", "0202-03-14", "2027-3-14"])
+    assert.throws(() => plannedDatePatch(partial), /4-digit year/);
 });

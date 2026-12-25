@@ -11,12 +11,13 @@ connection is closed, as on a dropped network. Binds to 127.0.0.1 only.
 import argparse
 import http.server
 from pathlib import Path
+from urllib.parse import unquote
 
 
 def handler_for(root: Path):
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802 (http.server API)
-            path = self.path.split("?", 1)[0]
+            path = unquote(self.path.split("?", 1)[0])
             if path == "/latest.json":
                 target = root / "latest.json"
             elif path.startswith("/files/") and "/" not in path[len("/files/") :]:

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useDeadlineClock } from "@/components/assignments/useDeadlineClock";
 import { AssignmentTable, deadlineTone } from "@/components/courses/AssignmentTable";
@@ -13,6 +13,7 @@ import { ResourceSummaries } from "@/components/study/ResourceSummaries";
 import { StudyContext, useStudyContext } from "@/components/study/StudyContext";
 import { Button } from "@/components/ui/Button";
 import { Panel } from "@/components/ui/Panel";
+import { useKeepFocus } from "@/components/ui/useKeepFocus";
 import { errorMessage } from "@/lib/api/client";
 import {
   categoryLabel,
@@ -195,11 +196,14 @@ function SyllabusRow({
   const [error, setError] = useState<string | null>(null);
   const gate = useMemo(() => createMutationGate(), []);
   const [pending, setPending] = useState(false);
+  const rowRef = useRef<HTMLLIElement>(null);
+  const rememberFocus = useKeepFocus(rowRef, pending);
   const done = item.completion_status === "completed";
   const { current, removed } = splitRemoved(resources);
 
   async function update(body: Parameters<typeof patchSyllabusItem>[1]) {
     if (gate.isBusy()) return;
+    rememberFocus();
     setPending(true);
     setError(null);
     try {
@@ -212,7 +216,7 @@ function SyllabusRow({
   }
 
   return (
-    <li className="py-2" style={{ paddingLeft: `min(${depth * 1.25}rem, 8vw)` }}>
+    <li ref={rowRef} className="py-2" style={{ paddingLeft: `min(${depth * 1.25}rem, 8vw)` }}>
       <div className="flex flex-wrap items-center gap-3">
         <input
           type="checkbox"

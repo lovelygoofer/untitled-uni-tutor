@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Untitled Uni Tutor desktop app"
 license-file = "../../LICENSE.md"
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.90"
 publish = false
 
 [build-dependencies]
@@ -22,3 +22,6 @@ lto = true
 opt-level = "s"
 panic = "abort"
 strip = true
+
+[target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
+tauri-plugin-updater = "=2.14.1"

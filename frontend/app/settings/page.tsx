@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { UpdateSettings } from "@/components/desktop/UpdateSettings";
 import { AiConfiguration } from "@/components/system/AiConfiguration";
 import { SystemStatus } from "@/components/system/SystemStatus";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -32,6 +33,7 @@ export default function SettingsPage() {
                 : "The desktop app starts its own local backend on this computer and serves the app from it."}
             </p>
           </Panel>
+          <UpdateSettings />
         </div>
       </div>
     </>

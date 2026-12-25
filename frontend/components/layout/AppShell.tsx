@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 
+import { UpdateBanner } from "@/components/desktop/UpdateBanner";
 import { ConnectivityIndicator } from "@/components/layout/Connectivity";
 import { SidebarNav, SidebarNavFallback } from "@/components/layout/SidebarNav";
 import { APP_NAME } from "@/lib/config";
@@ -41,7 +42,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </aside>
       <main className="min-w-0 flex-1">
-        <div className="mx-auto w-full max-w-6xl px-4 py-7 sm:px-8 lg:py-10">{children}</div>
+        <div className="mx-auto w-full max-w-6xl px-4 py-7 sm:px-8 lg:py-10">
+          <UpdateBanner />
+          {children}
+        </div>
       </main>
     </div>
   );

@@ -13,6 +13,9 @@ export function courseHref(id: string): string | null;
 export function safeSourceUrl(value: string | null | undefined): string | null;
 export function filterCourses(courses: readonly CourseSummary[], query: string): CourseSummary[];
 
+export function splitRemoved<T extends { removed_upstream?: boolean }>(
+  resources: readonly T[],
+): { current: T[]; removed: T[] };
 export function resourceAccess(
   resource: import("./api/courses").Resource,
   online?: boolean,

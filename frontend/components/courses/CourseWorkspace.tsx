@@ -49,6 +49,7 @@ import {
   safeSourceUrl,
   sections,
   resourceCategory,
+  splitRemoved,
   workspaceSection,
 } from "@/lib/workspace.mjs";
 
@@ -90,6 +91,24 @@ function ResourceGroups({ groups, empty }: { groups: [string, Resource[]][]; emp
         </Panel>
       ))}
     </div>
+  );
+}
+
+/** Resources an earlier import had and the source no longer lists; saved copies still open. */
+function RemovedResources({ items }: { items: Resource[] }) {
+  if (!items.length) return null;
+  return (
+    <Panel title={`No longer at the source (${items.length})`}>
+      <p className="mb-2 text-xs text-stone-500">
+        The last refresh did not find these. They are kept for reference and not counted as current
+        material. Files you saved stay on this computer.
+      </p>
+      <ul className="divide-y divide-stone-100">
+        {items.map((r) => (
+          <ResourceRow key={r.id} r={r} />
+        ))}
+      </ul>
+    </Panel>
   );
 }
 
@@ -177,6 +196,7 @@ function SyllabusRow({
   const gate = useMemo(() => createMutationGate(), []);
   const [pending, setPending] = useState(false);
   const done = item.completion_status === "completed";
+  const { current, removed } = splitRemoved(resources);
 
   async function update(body: Parameters<typeof patchSyllabusItem>[1]) {
     if (gate.isBusy()) return;
@@ -210,9 +230,9 @@ function SyllabusRow({
           className={`min-w-0 flex-1 text-left text-sm ${done ? "text-stone-400 line-through" : "text-stone-900"} hover:underline`}
         >
           {item.title}
-          {resources.length ? (
+          {current.length ? (
             <span className="ml-2 text-xs text-stone-500 no-underline">
-              {resources.length} resource{resources.length === 1 ? "" : "s"}
+              {current.length} resource{current.length === 1 ? "" : "s"}
             </span>
           ) : null}
           {item.removed_upstream ? (
@@ -247,7 +267,7 @@ function SyllabusRow({
           ) : null}
           {resources.length ? (
             <ul className="mt-2 divide-y divide-stone-200">
-              {resources.map((r) => (
+              {[...current, ...removed].map((r) => (
                 <ResourceRow key={r.id} r={r} />
               ))}
             </ul>
@@ -415,14 +435,21 @@ export function CourseWorkspace({
     };
   }, [course?.syllabus]);
 
-  const groups = useMemo(
-    () => ({
-      lectures: groupByCategory(resources, (c) => LECTURE_CATEGORIES.has(c)),
-      readings: groupByCategory(resources, (c) => READING_CATEGORIES.has(c)),
-      resources: groupByCategory(resources, () => true),
-    }),
-    [resources],
-  );
+  const groups = useMemo(() => {
+    const { current, removed } = splitRemoved(resources);
+    const lecture = (c: string) => LECTURE_CATEGORIES.has(c);
+    const reading = (c: string) => READING_CATEGORIES.has(c);
+    return {
+      lectures: groupByCategory(current, lecture),
+      readings: groupByCategory(current, reading),
+      resources: groupByCategory(current, () => true),
+      removed: {
+        lectures: removed.filter((r) => lecture(resourceCategory(r))),
+        readings: removed.filter((r) => reading(resourceCategory(r))),
+        resources: removed,
+      },
+    };
+  }, [resources]);
 
   async function refresh() {
     if (!online) return;
@@ -575,6 +602,12 @@ export function CourseWorkspace({
                   </dd>
                   <dt className="text-stone-500">Files saved</dt>
                   <dd>{p.resources_downloaded}</dd>
+                  {p.resources_removed ? (
+                    <>
+                      <dt className="text-stone-500">No longer at the source</dt>
+                      <dd>{p.resources_removed} kept in Resources</dd>
+                    </>
+                  ) : null}
                 </dl>
               </Panel>
               <Panel title="Personal deadlines" icon="calendar">
@@ -600,11 +633,22 @@ export function CourseWorkspace({
           ) : null}
 
           {tab === "lectures" ? (
-            <ResourceGroups groups={groups.lectures} empty="No lecture materials in this course." />
+            <>
+              {" "}
+              <ResourceGroups
+                groups={groups.lectures}
+                empty="No lecture materials in this course."
+              />
+              <RemovedResources items={groups.removed.lectures} />
+            </>
           ) : null}
 
           {tab === "readings" ? (
-            <ResourceGroups groups={groups.readings} empty="No readings in this course." />
+            <>
+              {" "}
+              <ResourceGroups groups={groups.readings} empty="No readings in this course." />
+              <RemovedResources items={groups.removed.readings} />
+            </>
           ) : null}
 
           {tab === "syllabus" ? (
@@ -689,6 +733,7 @@ export function CourseWorkspace({
           {tab === "resources" ? (
             <>
               <ResourceGroups groups={groups.resources} empty="No resources." />
+              <RemovedResources items={groups.removed.resources} />
               {course.attribution_text ? (
                 <p className="text-xs leading-relaxed text-stone-500">
                   Attribution: {course.attribution_text}

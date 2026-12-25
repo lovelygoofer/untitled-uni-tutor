@@ -28,6 +28,9 @@ export function ResourceAccess({ resource, label }: { resource: Resource; label:
         {" "}
         · {access.label}
       </span>
+      {resource.removed_upstream ? (
+        <span className="ml-1 text-xs text-amber-800"> · removed from source</span>
+      ) : null}
     </span>
   );
 }

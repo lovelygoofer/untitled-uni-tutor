@@ -78,6 +78,8 @@ export interface CourseProgress {
   assignments_completed: number;
   resources_total: number;
   resources_downloaded: number;
+  /** Kept from an earlier import, but no longer at the source; not in the totals above. */
+  resources_removed?: number;
 }
 
 export interface Course {

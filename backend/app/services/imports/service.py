@@ -64,6 +64,8 @@ def proposed_action(resource: Resource, *, course_hides: bool, max_bytes: int) -
     """What the importer proposes for a resource, with the reason shown to the user."""
     if resource.download_status == "downloaded" and resource.file_id:
         return Proposal("downloaded", None)
+    if resource.removed_upstream:
+        return Proposal("link", "No longer listed by the source; kept for reference.")
     if not resource.source_metadata.get("metadata_fetched", True):
         return Proposal("link", "Details were not fetched; kept as a link.")
     if course_hides or resource.source_metadata.get("hide_download"):
@@ -420,7 +422,10 @@ class ImportService:
                 res_by_uid[pr.uid] = res
             for uid, res in existing_res.items():
                 if uid not in res_by_uid:
+                    # Kept with its saved copy (#60), but no longer waiting to download.
                     res.removed_upstream = True
+                    if res.download_status in {"selected", "downloading"}:
+                        res.download_status = "downloaded" if res.file_id else "skipped"
             session.flush()
 
             for res in res_by_uid.values():
@@ -788,6 +793,7 @@ class ImportService:
                     session.scalars(
                         select(Resource).where(
                             Resource.course_id == run.course_id,
+                            Resource.removed_upstream.is_(False),
                             Resource.download_status.in_(
                                 ["failed", "downloading", "selected", "unavailable"]
                             ),

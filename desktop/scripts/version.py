@@ -110,7 +110,19 @@ def main() -> None:
     c.add_argument("--tag")
     s = sub.add_parser("set")
     s.add_argument("version")
+    n = sub.add_parser("current", help="print the declared version (all must agree)")
+    n.add_argument("--next-patch", action="store_true", help="print the next patch version instead")
     args = parser.parse_args()
+    if args.command == "current":
+        problems = check(None)
+        if problems:
+            raise SystemExit("\n".join(problems))
+        version = next(iter(declared().values()))
+        if args.next_patch:
+            major, minor, patch = version.split(".")
+            version = f"{major}.{minor}.{int(patch) + 1}"
+        print(version)
+        return
     if args.command == "set":
         set_version(args.version)
         print(f"set version {args.version}")

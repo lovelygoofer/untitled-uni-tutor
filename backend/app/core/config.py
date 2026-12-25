@@ -24,7 +24,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
 APP_NAME = "Untitled Uni Tutor"
-APP_VERSION = "0.1.0"
+APP_VERSION = "1.2.0"
 
 # backend/app/core/config.py -> parents[3] is the repository root. In the packaged
 # desktop backend (#54) the bundle folder plays that role: it holds backend/alembic.

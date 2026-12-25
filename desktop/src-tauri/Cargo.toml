@@ -1,6 +1,6 @@
 [package]
 name = "untitled-uni-tutor"
-version = "0.1.0"
+version = "1.2.0"
 description = "Untitled Uni Tutor desktop app"
 license-file = "../../LICENSE.md"
 edition = "2021"

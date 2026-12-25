@@ -73,6 +73,8 @@ jobs:
             echo "TAURI_SIGNING_PRIVATE_KEY=$KEYS/test.key"
             echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$PASSWORD"
             echo "UPDATER_KEYS=$KEYS"
+            # Test builds only: lets windows_update_check.py drive the app window.
+            echo "UUT_TEST_DEVTOOLS_PORT=9333"
           } >> "$GITHUB_ENV"
       - name: Build installer 0.1.0
         env:
@@ -123,9 +125,11 @@ jobs:
           UUT_UPDATER_ENDPOINT: ""
           TAURI_SIGNING_PRIVATE_KEY: ""
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+          UUT_TEST_DEVTOOLS_PORT: ""
         run: |
           mkdir -p installers/download
           python desktop/scripts/build.py --skip-frontend --skip-backend
+          ! grep -a -q "remote-debugging-port" desktop/src-tauri/target/release/untitled-uni-tutor.exe
           cp desktop/src-tauri/target/release/bundle/nsis/*.exe installers/download/
           ls -la installers/download
       - name: Install Playwright for the UI check

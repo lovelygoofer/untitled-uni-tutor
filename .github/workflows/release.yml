@@ -122,10 +122,15 @@ jobs:
           assert not any(k.startswith("dangerous") for k in updater), sorted(updater)
           assert updater["pubkey"] == os.environ["UPDATER_PUBLIC_KEY"].strip(), "public key differs"
           assert config["bundle"]["createUpdaterArtifacts"] is True
+          assert updater["requireSignedVersion"] is True
           print("updater endpoint", expected)
           PY
         env:
           UPDATER_PUBLIC_KEY: ${{ vars.UPDATER_PUBLIC_KEY }}
+      - name: No test hooks in the release build
+        run: |
+          [ -z "${UUT_TEST_DEVTOOLS_PORT:-}" ]
+          ! grep -a -q "remote-debugging-port" desktop/src-tauri/target/release/untitled-uni-tutor.exe
       - name: Packaged backend self-check (frozen worker processes)
         run: desktop/src-tauri/backend-dist/uut-backend.exe --self-check
       - name: Scan the bundle and frontend export for secrets

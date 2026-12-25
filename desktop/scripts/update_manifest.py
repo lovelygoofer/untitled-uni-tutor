@@ -103,6 +103,12 @@ def verify(manifest: dict, pubkey: str, installer: Path, version: str | None, ur
         try:
             comment = verify_signature(pubkey, entry.get("signature", ""), installer.read_bytes())
             print(f"signed: {comment}")
+            # The app requires the signed version to equal the announced one.
+            signed = dict(field.split(":", 1) for field in comment.split("\t") if ":" in field).get(
+                "version"
+            )
+            if version and signed != version:
+                problems.append(f"signed version {signed!r} is not {version!r}")
         except (ValueError, IndexError) as error:
             problems.append(f"signature: {error}")
     return problems

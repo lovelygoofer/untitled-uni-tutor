@@ -127,7 +127,8 @@ create, update or delete.
      - confirms the app checks only the project's releases over https, with the
        configured public key;
      - runs the frozen backend's self-check and scans the build for secrets;
-     - verifies the signature independently against `UPDATER_PUBLIC_KEY`;
+     - verifies the signature, and the version it names, independently against
+       `UPDATER_PUBLIC_KEY`;
      - writes and verifies `latest.json`;
      - installs, launches, reinstalls and uninstalls the installer on the runner.
    - *publish:*
@@ -182,7 +183,10 @@ To try it on your own Windows PC:
   key, planned as 1.2.0. Copies installed before that must install 1.2.0 by hand once.
 - The project has no Windows code-signing certificate yet, so SmartScreen may warn when
   an installer is run by hand. The updater's own signature check doesn't depend on it.
-- Signatures cover the installer bytes. Tauri can also require the signed version to
-  match the version announced in `latest.json` (`requireSignedVersion`). It is not
-  enabled because the Tauri CLI used here does not record the version in signatures
-  yet. The app never installs a version lower than or equal to the installed one.
+- Each signature covers the installer bytes and the version it was built for: `tauri
+  build` records `version:X.Y.Z` in the signature's signed comment. The app is built
+  with `requireSignedVersion`, so it refuses an installer whose signed version differs
+  from the one `latest.json` announces. An older genuine installer therefore can't be
+  passed off as a newer version. The app also never installs a version that is not
+  newer than the installed one. The release workflow checks the signed version
+  before publishing.

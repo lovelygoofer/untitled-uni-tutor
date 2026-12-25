@@ -54,6 +54,9 @@ def updater_config(environ: dict[str, str]) -> dict | None:
         "endpoints": [endpoint],
         # A small progress window; the user has already confirmed the update.
         "windows": {"installMode": "passive"},
+        # The signature must name the version latest.json announces, so an older signed
+        # installer can't be offered under a newer version number.
+        "requireSignedVersion": True,
     }
     if endpoint.startswith(LOCAL_TEST_PREFIXES):
         # Only for update tests against a server on this machine.

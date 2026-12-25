@@ -35,7 +35,7 @@ fn main() {
             }
             let handle = app.handle().clone();
             let popup_handle = app.handle().clone();
-            let window =
+            let builder =
                 WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                     .title("Untitled Uni Tutor")
                     .inner_size(1280.0, 860.0)
@@ -46,8 +46,11 @@ fn main() {
                     .on_new_window(move |url, _features| {
                         backend::open_externally(&popup_handle, &url);
                         tauri::webview::NewWindowResponse::Deny
-                    })
-                    .build()?;
+                    });
+            // Only in CI test builds (see build.rs): lets the update test drive the window.
+            #[cfg(all(windows, uut_test_devtools))]
+            let builder = builder.additional_browser_args(env!("UUT_TEST_BROWSER_ARGS"));
+            let window = builder.build()?;
             if let Ok(url) = window.url() {
                 app.state::<backend::Backend>().set_startup_url(url);
             }

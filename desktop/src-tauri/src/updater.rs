@@ -505,7 +505,11 @@ pub fn postpone_update(app: AppHandle, webview: Webview) -> Result<UpdateStatus,
         preferences.postponed_version = Some(version);
         preferences.postponed_until = Some(now() + POSTPONE_FOR.as_secs());
         save_preferences(&app, &preferences);
-        updater_state.set(|s| s.postponed = true);
+        // "Later" also dismisses a failed attempt; Settings still offers the update.
+        updater_state.set(|s| {
+            s.postponed = true;
+            s.error = None;
+        });
     }
     Ok(updater_state.snapshot())
 }

@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { AssignmentEvaluations } from "@/components/evaluations/AssignmentEvaluations";
 import { Button } from "@/components/ui/Button";
+import { useKeepFocus } from "@/components/ui/useKeepFocus";
 import { errorMessage } from "@/lib/api/client";
 import {
   addTypedAnswer,
@@ -166,6 +167,12 @@ function AssignmentSubmissionPanel({
   const gate = useMemo(() => createMutationGate(), []);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [message, setMessage] = useState("");
+  const panelRef = useRef<HTMLDivElement>(null);
+  const rememberFocus = useKeepFocus(
+    panelRef,
+    busy || reading || (submissions === null && !loadError),
+  );
 
   useEffect(() => {
     if (busy) return;
@@ -210,15 +217,19 @@ function AssignmentSubmissionPanel({
   const draft = submissions?.find((s) => s.status === "draft") ?? null;
   const past = submissions?.filter((s) => s.status !== "draft") ?? [];
 
-  async function run(fn: () => Promise<unknown>) {
+  /** `done` is announced to screen readers once the action has succeeded. */
+  async function run(fn: () => Promise<unknown>, done: string) {
     if (disabled || reading || !writingReady || submissions === null || gate.isBusy()) return;
+    rememberFocus();
     setBusy(true);
     onBusyChange?.(true);
     setError(null);
+    setMessage("");
     try {
       // Invalidate the old draft immediately. The read effect reloads when busy clears.
       setSubmissions(null);
       await gate.run(fn);
+      setMessage(done);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -235,14 +246,23 @@ function AssignmentSubmissionPanel({
   function onFiles(files: FileList | null) {
     if (!files?.length) return;
     const list = [...files];
-    void run(async () => {
-      const d = await ensureDraft();
-      for (const file of list) await uploadSubmissionFile(d.id, file);
-    });
+    void run(
+      async () => {
+        const d = await ensureDraft();
+        for (const file of list) await uploadSubmissionFile(d.id, file);
+      },
+      list.length === 1 ? `Added ${list[0].name}.` : `Added ${list.length} files.`,
+    );
   }
 
   return (
-    <div className="mt-3 max-w-full min-w-0 rounded-lg bg-stone-50 p-3">
+    <div
+      ref={panelRef}
+      role="group"
+      aria-label="Submissions"
+      tabIndex={-1}
+      className="mt-3 max-w-full min-w-0 rounded-lg bg-stone-50 p-3"
+    >
       <p className="text-xs font-semibold text-stone-700">
         {draft ? `Attempt ${draft.attempt_number} (draft)` : "Submit your work"}
       </p>
@@ -254,8 +274,10 @@ function AssignmentSubmissionPanel({
               file={f}
               editable
               disabled={busy || reading || disabled}
-              onRemove={(id) => void run(() => removeSubmissionFile(id))}
-              onRetry={(id) => void run(() => retrySubmissionExtraction(id))}
+              onRemove={(id) => void run(() => removeSubmissionFile(id), "File removed.")}
+              onRetry={(id) =>
+                void run(() => retrySubmissionExtraction(id), "Extraction restarted.")
+              }
             />
           ))}
         </ul>
@@ -282,7 +304,8 @@ function AssignmentSubmissionPanel({
       <label className="mt-2 block text-xs text-stone-600">
         <span className="block">Or type your answer (Markdown, LaTeX allowed)</span>
         <textarea
-          disabled={busy || reading || disabled || !writingReady || submissions === null}
+          // Not while reading: extraction is polled, and typing must not be interrupted.
+          disabled={busy || disabled || !writingReady || submissions === null}
           value={typed}
           onChange={(e) => changeWriting(e.target.value)}
           rows={3}
@@ -299,7 +322,7 @@ function AssignmentSubmissionPanel({
               const d = await ensureDraft();
               await addTypedAnswer(d.id, typed);
               changeWriting("");
-            })
+            }, "Answer added.")
           }
         >
           Add typed answer
@@ -312,13 +335,15 @@ function AssignmentSubmissionPanel({
             onClick={() =>
               void run(async () => {
                 await submitLoadedAttempt(draft, typed, submitSubmission, onSubmitted);
-              })
+              }, `Attempt ${draft.attempt_number} submitted.`)
             }
           >
             Submit attempt {draft.attempt_number}
           </Button>
         ) : null}
-        {busy ? <span className="text-xs text-stone-500">Working…</span> : null}
+        <span role="status" className="text-xs text-stone-600">
+          {busy ? "Working…" : message}
+        </span>
       </div>
       {typed.trim() ? (
         <div role="status" className="text-xs text-stone-700">
@@ -365,7 +390,7 @@ function AssignmentSubmissionPanel({
                 await discardAndReload(draft.id, discardSubmissionDraft, () =>
                   listSubmissions(assignmentId),
                 );
-              });
+              }, "Draft discarded.");
             }
           }}
         >
@@ -408,7 +433,9 @@ function AssignmentSubmissionPanel({
                     editable={false}
                     disabled={busy || disabled}
                     onRemove={() => undefined}
-                    onRetry={(id) => void run(() => retrySubmissionExtraction(id))}
+                    onRetry={(id) =>
+                      void run(() => retrySubmissionExtraction(id), "Extraction restarted.")
+                    }
                   />
                 ))}
               </ul>

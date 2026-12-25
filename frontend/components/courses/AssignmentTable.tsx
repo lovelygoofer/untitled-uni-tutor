@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { SubmissionPanel } from "@/components/courses/SubmissionPanel";
 import { ResourceAccess } from "@/components/courses/ResourceAccess";
 import { Button } from "@/components/ui/Button";
+import { useKeepFocus } from "@/components/ui/useKeepFocus";
 import { errorMessage } from "@/lib/api/client";
 import {
   deleteAssignment,
@@ -69,6 +70,8 @@ function Row({
   const [draft, setDraft] = useState<string | null>(null);
   const [submissionBusy, setSubmissionBusy] = useState(false);
   const edit = deadlineEdit(a.personal_deadline, draft);
+  const rowRef = useRef<HTMLLIElement>(null);
+  useKeepFocus(rowRef, busy);
   const [refreshError, setRefreshError] = useState<string | null>(null);
 
   async function refreshSubmitted() {
@@ -107,7 +110,7 @@ function Row({
   }
 
   return (
-    <li className="py-3">
+    <li ref={rowRef} className="py-3">
       <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
         <div className="min-w-0 flex-1 basis-full lg:basis-64">
           <p

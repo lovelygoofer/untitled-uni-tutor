@@ -49,3 +49,16 @@ disabled with the reason, and the backend still refuses anything it must.
 
 Run npm ci, npm test and npm run check from frontend. With the app running on port 3000, `node browser/accessibility.mjs` and `node browser/study.mjs` run the Chromium regressions (Playwright). Tests use Node's built-in
 test runner and synthetic unit inputs only.
+
+**Keyboard and layout (#48).** `browser/accessibility.mjs` covers the importer, assignment
+board and dashboard; `browser/workspace.mjs` covers the course workspace and submissions.
+Both complete the flows with the keyboard only, require a visible focus outline at every
+step, and check for overflow at 360, 390, 768, 1024 and 1440 px with a 131-character file
+name. The course sections are ordinary buttons in a `nav` (Tab and Enter, with
+`aria-current`), not ARIA tabs, so arrow keys do not switch sections.
+
+A control that is disabled while it saves loses keyboard focus. `useKeepFocus`
+(components/ui/) gives it back afterwards; use it for any new control that does this.
+
+Limitations: the checks run in Chromium only, and no screen reader has been used. They
+check names, roles and live regions, not how these are read out.

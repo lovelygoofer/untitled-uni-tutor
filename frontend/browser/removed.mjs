@@ -142,13 +142,15 @@ try {
   });
   const section = (title) =>
     page.locator("section").filter({ has: page.getByRole("heading", { name: title }) });
-  const titles = (title) =>
-    section(title)
+  const titles = async (title) => {
+    await section(title).waitFor();
+    return section(title)
       .locator("li")
       .evaluateAll((items) =>
         // The title comes first, then " · " and where it can be opened.
         items.map((li) => li.textContent.split(" · ")[0].replace(" (source page)", "").trim()),
       );
+  };
 
   // ---- workspace: current and removed are apart, and only current ones are counted
   await page.goto(APP + "/courses/c?section=resources");

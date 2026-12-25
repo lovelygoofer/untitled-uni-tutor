@@ -3,6 +3,9 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
+import { Loading } from "@/components/ui/Loading";
+import { Notice } from "@/components/ui/Notice";
+import { StatusIndicator } from "@/components/ui/StatusIndicator";
 import {
   createReview,
   listReviews,
@@ -25,7 +28,7 @@ import {
 
 export function FailureNote({ failure, label }: { failure: EvaluationFailure; label: string }) {
   return (
-    <div role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-800">
+    <Notice tone="error" role="alert">
       <p className="font-medium">
         {label}: {failure.title}
       </p>
@@ -39,7 +42,7 @@ export function FailureNote({ failure, label }: { failure: EvaluationFailure; la
           ))}
         </ul>
       ) : null}
-    </div>
+    </Notice>
   );
 }
 
@@ -127,7 +130,7 @@ export function EvaluationReviewPanel({
 
   if (evaluation.state !== "completed") {
     return (
-      <p className="text-xs text-stone-500">
+      <p className="text-xs text-muted">
         A failed evaluation is never a result, so it cannot be reviewed.
       </p>
     );
@@ -139,17 +142,18 @@ export function EvaluationReviewPanel({
   return (
     <section
       aria-label="Your review of this evaluation"
-      className="space-y-2 rounded-lg border border-stone-200 bg-stone-50 p-3"
+      className="space-y-3 rounded-lg bg-sunken p-4"
     >
       <div className="flex flex-wrap items-center gap-2">
-        <h5 className="text-sm font-semibold text-stone-900">Your review</h5>
+        <h5 className="font-serif text-lg font-semibold text-ink">Your review</h5>
         {history ? (
-          <span className="rounded bg-white px-1.5 py-0.5 text-xs text-stone-700 ring-1 ring-stone-200">
-            {reviewLabel(history.review_state)}
-          </span>
+          <StatusIndicator
+            tone={history.review_state === "accepted" ? "ok" : "neutral"}
+            label={reviewLabel(history.review_state)}
+          />
         ) : null}
       </div>
-      <p className="text-xs text-stone-600">
+      <p className="text-xs text-body">
         Your review records your decision. The AI evaluation above is never changed; a reassessment
         is a new, separate evaluation.
       </p>
@@ -159,14 +163,12 @@ export function EvaluationReviewPanel({
           <Button onClick={() => setVersion((v) => v + 1)}>Retry loading reviews</Button>
         </div>
       ) : !history ? (
-        <p role="status" className="text-xs text-stone-500">
-          Loading review history…
-        </p>
+        <Loading label="Loading review history…" />
       ) : (
         <>
           <div className="flex flex-wrap gap-2">
             {allowed.includes("accepted") ? (
-              <Button disabled={busy} onClick={() => void act("accepted")}>
+              <Button variant="primary" disabled={busy} onClick={() => void act("accepted")}>
                 {pending === "accepted" ? "Accepting…" : "Accept evaluation"}
               </Button>
             ) : null}
@@ -182,23 +184,23 @@ export function EvaluationReviewPanel({
               </Button>
             ) : null}
             {allowed.includes("dismissed") ? (
-              <Button disabled={busy} onClick={() => void act("dismissed")}>
+              <Button variant="danger" disabled={busy} onClick={() => void act("dismissed")}>
                 {pending === "dismissed" ? "Dismissing…" : "Dismiss evaluation"}
               </Button>
             ) : null}
             {!allowed.length ? (
-              <span className="text-xs text-stone-500">No review action is available.</span>
+              <span className="text-xs text-muted">No review action is available.</span>
             ) : null}
           </div>
           {challenging && allowed.includes("challenged") ? (
             <form
-              className="space-y-2 rounded-lg bg-white p-3 ring-1 ring-stone-200"
+              className="space-y-3 rounded-lg border border-line bg-surface p-4"
               onSubmit={(e) => {
                 e.preventDefault();
                 void act("challenged");
               }}
             >
-              <label className="block text-xs text-stone-600">
+              <label className="block text-xs text-ink">
                 <span className="block font-medium">Why do you disagree? (overall)</span>
                 <textarea
                   value={draft.comment}
@@ -206,11 +208,11 @@ export function EvaluationReviewPanel({
                   disabled={busy}
                   rows={3}
                   onChange={(e) => updateDraft({ ...draft, comment: e.target.value })}
-                  className="mt-1 w-full rounded border border-stone-300 px-2 py-1 text-sm"
+                  className="control mt-1 resize-y"
                 />
               </label>
               {items.length ? (
-                <details className="text-xs text-stone-600">
+                <details className="text-xs text-body">
                   <summary className="cursor-pointer font-medium">
                     Challenge specific questions or parts
                   </summary>
@@ -233,36 +235,36 @@ export function EvaluationReviewPanel({
                               items: { ...draft.items, [item.key]: e.target.value },
                             })
                           }
-                          className="mt-0.5 w-full rounded border border-stone-300 px-2 py-1 text-sm"
+                          className="control mt-1 resize-y"
                         />
                       </label>
                     ))}
                   </div>
                 </details>
               ) : null}
-              <p className="text-xs text-stone-500">
+              <p className="text-xs text-muted">
                 A challenge records your argument. To have it graded again, request a reassessment
                 below.
               </p>
-              <Button type="submit" disabled={busy}>
+              <Button type="submit" variant="primary" disabled={busy}>
                 {pending === "challenged" ? "Sending challenge…" : "Send challenge"}
               </Button>
             </form>
           ) : null}
           {success ? (
-            <p role="status" className="text-xs text-emerald-800">
+            <p role="status" className="text-xs text-ok">
               {success}
             </p>
           ) : null}
           {failure ? <FailureNote failure={failure} label="Review not recorded" /> : null}
           {history.reviews.length ? (
             <div>
-              <p className="text-xs font-medium text-stone-600">Review history</p>
+              <p className="text-xs font-semibold text-ink">Review history</p>
               <ol className="mt-1 space-y-1">
                 {history.reviews.map((r) => (
-                  <li key={r.id} className="text-xs break-words text-stone-600">
+                  <li key={r.id} className="text-xs break-words text-body">
                     {new Date(r.created_at).toLocaleString()}: {reviewLabel(r.previous_state)} →{" "}
-                    <span className="font-medium text-stone-800">{reviewLabel(r.action)}</span>
+                    <span className="font-medium text-ink">{reviewLabel(r.action)}</span>
                     {r.comment ? ` — “${r.comment}”` : ""}
                     {r.item_challenges.length ? (
                       <ul className="list-disc pl-5">
@@ -278,7 +280,7 @@ export function EvaluationReviewPanel({
               </ol>
             </div>
           ) : (
-            <p className="text-xs text-stone-500">Not reviewed yet.</p>
+            <p className="text-xs text-muted">Not reviewed yet.</p>
           )}
         </>
       )}

@@ -1,15 +1,18 @@
 interface PageHeaderProps {
   title: string;
   description?: string;
+  /** The page's main action, e.g. a button link. */
+  action?: React.ReactNode;
 }
 
-export function PageHeader({ title, description }: PageHeaderProps) {
+export function PageHeader({ title, description, action }: PageHeaderProps) {
   return (
-    <header className="mb-8 md:mb-10">
-      <h1 className="font-serif text-3xl tracking-tight text-stone-900 md:text-4xl">{title}</h1>
-      {description ? (
-        <p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-stone-600">{description}</p>
-      ) : null}
+    <header className="mb-7 flex flex-wrap items-end justify-between gap-x-8 gap-y-4 border-b border-line pb-5">
+      <div className="min-w-0">
+        <h1 className="font-serif text-3xl tracking-tight text-ink md:text-title">{title}</h1>
+        {description ? <p className="mt-1.5 max-w-2xl text-muted">{description}</p> : null}
+      </div>
+      {action}
     </header>
   );
 }

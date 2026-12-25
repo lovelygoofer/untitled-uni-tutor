@@ -16,31 +16,36 @@ export function UpdateSettings() {
       title="App updates"
       icon="refresh"
       headingId="updates-heading"
+      variant="open"
       action={<StatusIndicator tone={view.tone} label={view.label} />}
     >
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
-        <dt className="text-stone-500">Installed version</dt>
-        <dd className="text-stone-800">{status.currentVersion}</dd>
+        <dt className="text-muted">Installed version</dt>
+        <dd className="text-ink">{status.currentVersion}</dd>
         {status.availableVersion ? (
           <>
-            <dt className="text-stone-500">Available version</dt>
-            <dd className="text-stone-800">{status.availableVersion}</dd>
+            <dt className="text-muted">Available version</dt>
+            <dd className="text-ink">{status.availableVersion}</dd>
           </>
         ) : null}
       </dl>
-      {view.detail ? <p className="mt-3 text-xs text-stone-500">{view.detail}</p> : null}
+      {view.detail ? <p className="mt-3 text-xs text-muted">{view.detail}</p> : null}
       {actionError ? (
-        <p role="alert" className="mt-2 text-xs text-red-800">
+        <p role="alert" className="mt-2 text-xs text-danger">
           {actionError}
         </p>
       ) : null}
       <div className="mt-4 flex flex-wrap gap-2">
-        {view.canInstall ? <Button onClick={install}>Download and install</Button> : null}
+        {view.canInstall ? (
+          <Button variant="primary" onClick={install}>
+            Download and install
+          </Button>
+        ) : null}
         <Button onClick={check} disabled={!view.canCheck}>
           Check for updates
         </Button>
       </div>
-      <p className="mt-3 text-xs text-stone-500">
+      <p className="mt-3 text-xs text-muted">
         Updates are downloaded from the project&apos;s releases and checked against its signing key
         before anything is installed. Nothing installs until you choose to. Your courses, files and
         settings are kept.

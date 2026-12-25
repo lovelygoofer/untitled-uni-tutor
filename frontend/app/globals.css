@@ -1,29 +1,193 @@
 @import "tailwindcss";
 
 /*
- * Design tokens. The palette is deliberately neutral (Tailwind "stone");
- * colour is reserved for status information.
- * System fonts are used so the app needs no internet connection to build.
+ * Design language: "chalkboard and paper".
+ *
+ * - A board-green frame holds the navigation; work happens on white sheets over paper.
+ * - Chalk yellow (`mark`) means "you are here": current page, current section.
+ * - Other colour carries meaning only: ok (done, saved), warn (soon, needs attention),
+ *   danger (overdue, failed), info (AI and reference). `plum` and `clay` exist to tell
+ *   resource types apart. Text always says the same thing as the colour.
+ * - Serif for titles and course material, sans for the interface. System fonts only, so
+ *   the app builds and runs without an internet connection.
+ *
+ * Text colours meet WCAG AA (4.5:1) on `surface`, `paper` and `sunken`; control borders
+ * (`edge`) meet 3:1.
  */
 @theme {
   --font-sans:
     ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, Cambria, serif;
+  --font-serif:
+    "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, Cambria, serif;
   --font-mono: ui-monospace, "Cascadia Mono", "Segoe UI Mono", Menlo, Consolas, monospace;
+
+  /* Type scale: slightly larger than the defaults at the small end, for long sessions. */
+  --text-2xs: 0.75rem;
+  --text-2xs--line-height: 1.4;
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.5;
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.55;
+  --text-title: 2.125rem;
+  --text-title--line-height: 1.15;
+
+  /* Paper-like corners: sheets are nearly square. */
+  --radius-sm: 0.125rem;
+  --radius-md: 0.1875rem;
+  --radius-lg: 0.25rem;
+
+  --color-paper: #f3f5f0;
+  --color-surface: #ffffff;
+  --color-sunken: #edf0e9;
+  --color-line: #d8ddd3;
+  --color-edge: #7f8a83;
+
+  --color-ink: #17231e;
+  --color-body: #36433c;
+  --color-muted: #55625b;
+
+  --color-board: #1b3a31;
+  --color-board-raised: #28493f;
+  --color-chalk: #eef4ec;
+  --color-chalk-muted: #b3c6bb;
+  --color-mark: #ecbf45;
+
+  --color-brand: #1d5a48;
+  --color-brand-strong: #133f32;
+  --color-brand-soft: #e2ede5;
+
+  --color-ok: #1c6246;
+  --color-ok-soft: #e2efe5;
+  --color-warn: #79500a;
+  --color-warn-soft: #fbf0d8;
+  --color-danger: #9c2c20;
+  --color-danger-soft: #fae8e3;
+  --color-info: #2a4f7c;
+  --color-info-soft: #e5edf6;
+  --color-plum: #6a305b;
+  --color-plum-soft: #f3e7f0;
+  --color-clay: #85470f;
+  --color-clay-soft: #f8eadb;
 }
 
 @layer base {
   html {
     color-scheme: light;
+    --focus: var(--color-brand);
   }
 
-  :where(a, button, input, select, textarea, summary):focus-visible {
-    outline: 2px solid #44403c;
-    outline-offset: 3px;
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  /* Containers that only receive focus as a fallback (useKeepFocus) are not controls. */
+  [tabindex="-1"]:focus-visible {
+    outline-offset: -2px;
   }
 
   body {
     overflow-wrap: anywhere;
-    @apply bg-stone-100/60 font-sans text-stone-900 antialiased;
+    @apply bg-paper font-sans text-sm text-body antialiased;
+  }
+
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+
+  input[type="checkbox"] {
+    width: 1.0625rem;
+    height: 1.0625rem;
+    flex-shrink: 0;
+    accent-color: var(--color-brand);
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--color-mark) 55%, transparent);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer components {
+  /* Text inputs, selects and text areas. */
+  .control {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    border: 1px solid var(--color-edge);
+    border-radius: var(--radius-lg);
+    background-color: var(--color-surface);
+    padding: 0.4375rem 0.625rem;
+    color: var(--color-ink);
+    font-size: var(--text-sm);
+    line-height: 1.4;
+    transition: border-color 120ms;
+  }
+  .control::placeholder {
+    color: var(--color-muted);
+  }
+  .control:hover:not(:disabled) {
+    border-color: var(--color-ink);
+  }
+  .control:disabled {
+    cursor: not-allowed;
+    border-color: var(--color-line);
+    background-color: var(--color-sunken);
+    color: var(--color-muted);
+  }
+  select.control {
+    appearance: none;
+    padding-right: 2rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2355625b' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-position: right 0.5rem center;
+    background-repeat: no-repeat;
+    background-size: 1rem;
+  }
+  .control-sm {
+    padding: 0.25rem 0.5rem;
+    font-size: var(--text-xs);
+  }
+  select.control-sm {
+    padding-right: 1.75rem;
+  }
+
+  /* Links inside text; quieter than the browser default, still underlined. */
+  .link {
+    color: var(--color-brand);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, currentcolor 40%, transparent);
+    text-underline-offset: 0.2em;
+  }
+  .link:hover {
+    color: var(--color-brand-strong);
+    text-decoration-color: currentcolor;
+  }
+  .link:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+
+  /* Course material: long passages at a comfortable size and measure. */
+  .reading {
+    max-width: 70ch;
+    font-size: 1.0625rem;
+    line-height: 1.7;
+    color: var(--color-body);
+  }
+
+  /* Disclosures share one marker, so an openable row is recognisable everywhere. */
+  summary::marker {
+    color: var(--color-muted);
   }
 }

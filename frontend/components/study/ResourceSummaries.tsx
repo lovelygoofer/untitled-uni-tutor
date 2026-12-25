@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 
 import { AiText } from "@/components/study/AiText";
 import { Button } from "@/components/ui/Button";
+import { Loading } from "@/components/ui/Loading";
+import { Notice } from "@/components/ui/Notice";
 import type { Resource } from "@/lib/api/courses";
 import { createSummary, listSummaries, type ResourceSummary } from "@/lib/api/study";
 import { createMutationGate } from "@/lib/assignments.mjs";
@@ -20,12 +22,12 @@ type Failure = ReturnType<typeof studyError>;
 
 function ErrorNote({ failure, label }: { failure: Failure; label: string }) {
   return (
-    <div role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-800">
+    <Notice tone="error" role="alert">
       <p className="font-medium">
         {label}: {failure.title}
       </p>
       {failure.message ? <p className="mt-0.5 break-words">{failure.message}</p> : null}
-    </div>
+    </Notice>
   );
 }
 
@@ -33,7 +35,7 @@ function Provenance({ summary }: { summary: ResourceSummary }) {
   const tokens = formatTokens(summary.usage);
   const s = summary.source;
   return (
-    <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 border-t border-stone-100 pt-2 text-xs text-stone-500">
+    <dl className="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-0.5 border-t border-line pt-3 text-2xs text-muted [&>dt]:font-semibold">
       <dt>Source</dt>
       <dd className="break-words">
         {summary.resource_title} · extracted text {s.extraction_status}
@@ -60,14 +62,14 @@ function SummaryCard({ summary }: { summary: ResourceSummary }) {
   const [expanded, setExpanded] = useState(false);
   const bodyId = `summary-body-${summary.id}`;
   return (
-    <article className="rounded-lg border border-stone-200 bg-white p-3">
+    <article className="rounded-lg border border-t-[3px] border-line border-t-info bg-surface p-4">
       <div
         id={bodyId}
         className={long && !expanded ? "relative max-h-72 overflow-hidden" : undefined}
       >
         <AiText text={summary.text} />
         {long && !expanded ? (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-white" />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-surface" />
         ) : null}
       </div>
       {long ? (
@@ -140,7 +142,7 @@ export function ResourceSummaries({
   const blocked = !eligibility.eligible || Boolean(aiNotice);
 
   return (
-    <div className="mt-2 min-w-0 space-y-3 rounded-lg bg-stone-50 p-3">
+    <div className="mt-3 min-w-0 space-y-3 rounded-lg bg-sunken p-3 sm:p-4 md:ml-11">
       <div className="flex flex-wrap items-center gap-2">
         <Button
           onClick={generate}
@@ -149,26 +151,24 @@ export function ResourceSummaries({
         >
           {pending ? "Summarizing…" : latest ? "Generate a new summary" : "Generate summary"}
         </Button>
-        <span className="text-xs text-stone-500">
+        <span className="text-xs text-muted">
           AI-written from this file&apos;s extracted text. Check it against the material.
         </span>
       </div>
       {!eligibility.eligible ? (
-        <p role="note" className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+        <Notice tone="warning" role="note">
           Cannot summarize: {eligibility.message}
-        </p>
+        </Notice>
       ) : eligibility.message ? (
-        <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
-          {eligibility.message}
-        </p>
+        <Notice tone="warning">{eligibility.message}</Notice>
       ) : null}
       {aiNotice && eligibility.eligible ? (
-        <p role="note" className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+        <Notice tone="warning" role="note">
           AI summaries are unavailable: {aiNotice}
-        </p>
+        </Notice>
       ) : null}
       {pending ? (
-        <p role="status" className="text-xs text-stone-600">
+        <p role="status" className="text-xs text-body">
           Summarizing {resource.title}… Long files are summarized in parts and can take a few
           minutes.
         </p>
@@ -189,22 +189,18 @@ export function ResourceSummaries({
           </Button>
         </div>
       ) : history === null ? (
-        <p role="status" className="text-xs text-stone-500">
-          Loading summaries…
-        </p>
+        <Loading label="Loading summaries…" />
       ) : !latest ? (
-        <p className="text-xs text-stone-500">No summaries of this resource yet.</p>
+        <p className="text-xs text-muted">No summaries of this resource yet.</p>
       ) : (
         <>
           <section aria-label={`Current summary of ${resource.title}`}>
-            <h3 className="mb-1 text-xs font-medium tracking-wide text-stone-500 uppercase">
-              Current summary
-            </h3>
+            <h3 className="mb-1.5 text-xs font-semibold text-ink">Current summary</h3>
             <SummaryCard summary={latest} />
           </section>
           {older.length ? (
-            <details className="rounded-lg border border-stone-200 bg-white px-3 py-2">
-              <summary className="cursor-pointer text-xs font-medium text-stone-700">
+            <details className="rounded-lg border border-line bg-surface px-3 py-2">
+              <summary className="cursor-pointer text-xs font-medium text-body">
                 Earlier summaries ({older.length})
               </summary>
               <ol className="mt-2 space-y-3">

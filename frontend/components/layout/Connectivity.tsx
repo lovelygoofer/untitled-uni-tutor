@@ -29,16 +29,16 @@ export function ConnectivityIndicator() {
     <div
       role="status"
       aria-label={`Connection: ${summary.label}`}
-      className={`rounded-lg px-2.5 py-1.5 text-xs leading-snug ${online ? "text-stone-500" : "bg-amber-50 text-amber-900 ring-1 ring-amber-200"}`}
+      className={`text-2xs ${online ? "text-chalk-muted" : "rounded-lg bg-warn-soft px-2.5 py-1.5 text-warn"}`}
     >
       <span className="flex items-center gap-1.5 font-medium">
         <span
           aria-hidden="true"
-          className={`size-2 rounded-full ${online ? "bg-emerald-500" : "bg-amber-500"}`}
+          className={`size-2 rounded-full ${online ? "bg-[#7fcfa3]" : "bg-warn"}`}
         />
         {summary.label}
       </span>
-      {online ? null : <span className="mt-0.5 block">{summary.detail}</span>}
+      {online ? null : <span className="mt-0.5 block max-lg:max-w-64">{summary.detail}</span>}
     </div>
   );
 }

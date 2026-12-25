@@ -95,6 +95,31 @@ export function aiTaskNotice(status, task, online = true) {
   return AI_PROBLEMS[entry.problem] ?? "This AI feature is not ready in the backend settings.";
 }
 
+const AI_TASKS = [
+  ["course_summary", "Resource summaries"],
+  ["course_qa", "Course questions"],
+  ["assignment_evaluation", "Assignment evaluation"],
+];
+
+/** The AI features of this app and how the backend has configured each, for Settings. */
+export function aiTaskRows(status) {
+  return AI_TASKS.filter(([task]) => status?.tasks?.[task]).map(([task, label]) => {
+    const entry = status.tasks[task];
+    return {
+      task,
+      label,
+      ready: entry.ready,
+      model: [entry.provider, entry.model].filter(Boolean).join(" · ") || "No provider chosen",
+      where: entry.provider
+        ? entry.external
+          ? "Sends text to an external AI provider"
+          : "Runs on this computer"
+        : null,
+      problem: aiTaskNotice(status, task),
+    };
+  });
+}
+
 const ERROR_HINTS = {
   consent_required: AI_PROBLEMS.consent_required,
   not_configured: AI_PROBLEMS.not_configured,

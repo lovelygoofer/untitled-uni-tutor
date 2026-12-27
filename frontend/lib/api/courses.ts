@@ -24,6 +24,8 @@ export interface EditionCandidate {
 }
 
 export type RunStatus =
+  | "queued"
+  | "cancelling"
   | "pending"
   | "acquiring"
   | "parsing"
@@ -66,7 +68,17 @@ export interface ImportRun {
   mode: string;
   kind: string;
   status: RunStatus;
-  progress: { phase?: string; done?: number; total?: number };
+  progress: {
+    phase?: string;
+    done?: number;
+    total?: number;
+    downloaded?: number;
+    bytes_received?: number;
+    title?: string | null;
+    queue_order?: number;
+    queue_phase?: "metadata" | "download";
+    eta_seconds?: number | null;
+  };
   report: ImportReport;
   error: string | null;
   started_at: string;
@@ -259,6 +271,8 @@ export const submitSelection = (id: string, resourceIds: string[]) =>
 
 export const retryImport = (id: string) => apiPost<ImportRun>(`/api/imports/${id}/retry`);
 export const cancelImport = (id: string) => apiPost<ImportRun>(`/api/imports/${id}/cancel`);
+export const moveImport = (id: string, direction: "up" | "down") =>
+  apiPost<ImportRun>(`/api/imports/${id}/move?direction=${direction}`);
 
 export const listCourses = (signal?: AbortSignal) =>
   apiGet<{ courses: Course[] }>("/api/courses", { signal });
@@ -301,7 +315,14 @@ export const deleteAssignment = (id: string) => apiDelete(`/api/assignments/${id
 
 export const resourceFileUrl = (id: string) => apiUrl(`/api/resources/${id}/file`);
 
-export const ACTIVE_RUN_STATUSES: RunStatus[] = ["pending", "acquiring", "parsing", "downloading"];
+export const ACTIVE_RUN_STATUSES: RunStatus[] = [
+  "queued",
+  "cancelling",
+  "pending",
+  "acquiring",
+  "parsing",
+  "downloading",
+];
 
 export function formatBytes(bytes: number | null | undefined): string {
   if (bytes == null) return "";

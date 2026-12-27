@@ -28,6 +28,8 @@ import multiprocessing
 import os
 import socket
 import sys
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from multiprocessing.connection import Connection
 from pathlib import Path
@@ -225,7 +227,9 @@ def _child_main(connection: Connection, job: WorkerJob) -> None:
         connection.close()
 
 
-def run_in_worker(job: WorkerJob, *, timeout_seconds: float) -> ParseOutput:
+def run_in_worker(
+    job: WorkerJob, *, timeout_seconds: float, cancel_check: Callable[[], None] | None = None
+) -> ParseOutput:
     """Run ``job`` in a fresh spawned process; kill it after ``timeout_seconds``."""
     context = multiprocessing.get_context("spawn")
     receiver, sender = context.Pipe(duplex=False)
@@ -233,7 +237,19 @@ def run_in_worker(job: WorkerJob, *, timeout_seconds: float) -> ParseOutput:
     process.start()
     sender.close()
     try:
-        if not receiver.poll(timeout_seconds):
+        deadline = time.monotonic() + timeout_seconds
+        while True:
+            if cancel_check is not None:
+                try:
+                    cancel_check()
+                except BaseException:
+                    process.kill()
+                    raise
+            remaining = deadline - time.monotonic()
+            if receiver.poll(max(0, min(remaining, 0.2) if cancel_check else remaining)):
+                break
+            if remaining > 0:
+                continue
             process.kill()
             return failure(
                 FAILED,

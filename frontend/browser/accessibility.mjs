@@ -56,7 +56,7 @@ const run = {
   report: {},
   progress: {},
 };
-async function fixture() {
+async function fixture(queueRuns = []) {
   const page = await browser.newPage();
   let mode = "ready";
   let saved = { ...assignment };
@@ -82,8 +82,26 @@ async function fixture() {
       data = saved;
     } else if (path === "/api/providers/ocw/search") data = { candidates: [edition] };
     else if (path === "/api/imports" && request.method() === "POST") data = run;
-    else if (path === "/api/imports") data = { imports: [] };
-    else if (path === "/api/imports/run/inventory") data = { run, course, resources: [resource] };
+    else if (path === "/api/imports") data = { imports: queueRuns };
+    else if (/^\/api\/imports\/[^/]+\/(move|cancel)$/.test(path)) {
+      const [, , , id, action] = path.split("/");
+      const target = queueRuns.find((r) => r.id === id);
+      if (action === "cancel")
+        target.status = target.status === "queued" ? "cancelled" : "cancelling";
+      else {
+        const direction = new URL(request.url()).searchParams.get("direction");
+        const queued = queueRuns
+          .filter((r) => r.status === "queued")
+          .sort((a, b) => a.progress.queue_order - b.progress.queue_order);
+        const index = queued.indexOf(target);
+        const neighbor = queued[index + (direction === "up" ? -1 : 1)];
+        [target.progress.queue_order, neighbor.progress.queue_order] = [
+          neighbor.progress.queue_order,
+          target.progress.queue_order,
+        ];
+      }
+      data = target;
+    } else if (path === "/api/imports/run/inventory") data = { run, course, resources: [resource] };
     else if (path === "/api/imports/run/selection") {
       selected = request.postDataJSON().resource_ids;
       data = {
@@ -272,6 +290,54 @@ try {
   await s.reload();
   await s.getByText("No course materials yet").waitFor();
   await s.close();
+
+  // Download manager: server ordering, cancel/remove, and persistence on navigation.
+  const queueRuns = [
+    {
+      ...run,
+      id: "active",
+      status: "downloading",
+      progress: {
+        title: "Active course",
+        phase: "downloading",
+        total: 3,
+        done: 1,
+        downloaded: 1,
+        eta_seconds: 40,
+      },
+    },
+    {
+      ...run,
+      id: "q1",
+      status: "queued",
+      progress: { title: "First waiting", queue_order: 1, queue_phase: "download" },
+    },
+    {
+      ...run,
+      id: "q2",
+      status: "queued",
+      progress: { title: "Second waiting", queue_order: 2, queue_phase: "metadata" },
+    },
+  ];
+  const downloads = await fixture(queueRuns);
+  const q = downloads.page;
+  await q.goto("http://localhost:3000/courses");
+  await q.getByText("About 40 seconds of download work remaining", { exact: false }).waitFor();
+  const secondWaiting = q.getByRole("listitem").filter({ hasText: "Second waiting" });
+  await secondWaiting.getByRole("button", { name: "Move up" }).click();
+  await q.getByRole("link", { name: "1. Second waiting" }).waitFor();
+  await q.reload();
+  await q.getByRole("link", { name: "1. Second waiting" }).waitFor();
+  await secondWaiting.getByRole("button", { name: "Remove" }).click();
+  await q.getByRole("link", { name: "1. First waiting" }).waitFor();
+  await q
+    .getByRole("listitem")
+    .filter({ hasText: "Active course" })
+    .getByRole("button", { name: "Cancel" })
+    .click();
+  await q.getByText("Cancelling", { exact: true }).waitFor();
+  assert.equal(queueRuns.find((r) => r.id === "q2").status, "cancelled");
+  await q.close();
 } finally {
   await browser.close();
 }

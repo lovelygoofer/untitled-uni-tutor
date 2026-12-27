@@ -268,7 +268,7 @@ def test_cancelled_run_counts_the_rest_as_remaining(fake, factory, tmp_path, sle
     run = start(service)
     ids = eligible(service, factory)
     res = resources_by_name(factory)
-    first = min((r for r in res.values() if r.id in ids), key=lambda r: (r.category, r.title))
+    first = sorted((r for r in res.values() if r.id in ids), key=lambda r: (r.category, r.title))[1]
 
     def cancel_now(request):
         service.cancel(run.id)

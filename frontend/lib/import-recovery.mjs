@@ -97,3 +97,31 @@ export function matchLabel(edition, query) {
     ] ?? null
   );
 }
+
+/** Estimates are deliberately rounded and cover downloading, not processing or queue wait. */
+export function etaLabel(seconds, queued = false) {
+  if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds <= 0)
+    return "Calculating estimate…";
+  const duration =
+    seconds < 60
+      ? `${Math.max(5, Math.round(seconds / 5) * 5)} seconds`
+      : `${Math.round(seconds / 60)} minute${Math.round(seconds / 60) === 1 ? "" : "s"}`;
+  return queued ? `About ${duration} to download` : `About ${duration} of download work remaining`;
+}
+
+export function queueGroups(runs) {
+  return {
+    queued: runs
+      .filter((r) => r.status === "queued" || r.status === "pending")
+      .sort((a, b) => (a.progress.queue_order ?? 0) - (b.progress.queue_order ?? 0)),
+    active: runs.filter((r) =>
+      ["acquiring", "parsing", "downloading", "cancelling"].includes(r.status),
+    ),
+    history: runs.filter(
+      (r) =>
+        !["queued", "pending", "acquiring", "parsing", "downloading", "cancelling"].includes(
+          r.status,
+        ),
+    ),
+  };
+}

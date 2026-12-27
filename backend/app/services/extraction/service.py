@@ -168,7 +168,12 @@ class ExtractionService:
     # ----------------------------------------------------------------- extract
 
     def extract(
-        self, file_id: str, *, source_name: str | None = None, force: bool = False
+        self,
+        file_id: str,
+        *,
+        source_name: str | None = None,
+        force: bool = False,
+        cancel_check: Callable[[], None] | None = None,
     ) -> ExtractionSummary:
         """Extract a stored file, or return an identical earlier result.
 
@@ -181,7 +186,7 @@ class ExtractionService:
             hints = hints_for_name(source_name or self._first_reference_name(file_id))
         else:
             hints = ParseHints()
-        parser_name, parser_version, run = self._plan(info, hints)
+        parser_name, parser_version, run = self._plan(info, hints, cancel_check)
 
         settings: dict[str, Any] = {
             "parser": parser_name,
@@ -195,6 +200,8 @@ class ExtractionService:
         fingerprint = fingerprint_of(settings)
 
         with self._lock_for(file_id, fingerprint):
+            if cancel_check is not None:
+                cancel_check()
             if not force:
                 existing = self._reusable(file_id, fingerprint)
                 if existing is not None:
@@ -205,7 +212,10 @@ class ExtractionService:
                                 output, started)  # fmt: skip
 
     def _plan(
-        self, info: StoredFileInfo, hints: ParseHints
+        self,
+        info: StoredFileInfo,
+        hints: ParseHints,
+        cancel_check: Callable[[], None] | None = None,
     ) -> tuple[str, str, Callable[[], ParseOutput]]:
         """Pick the parser, or a parse-free outcome for files that cannot be parsed."""
         kind = info.detected_kind
@@ -261,9 +271,19 @@ class ExtractionService:
         parser = get_parser(kind)
         if parser is None:
             return intake(failure(UNSUPPORTED, "unsupported_format", "No parser for this kind."))
-        return parser.name, parser.version, lambda: self._run_parser(info, kind, hints)
+        return (
+            parser.name,
+            parser.version,
+            lambda: self._run_parser(info, kind, hints, cancel_check),
+        )
 
-    def _run_parser(self, info: StoredFileInfo, kind: str, hints: ParseHints) -> ParseOutput:
+    def _run_parser(
+        self,
+        info: StoredFileInfo,
+        kind: str,
+        hints: ParseHints,
+        cancel_check: Callable[[], None] | None = None,
+    ) -> ParseOutput:
         job_dir = self._settings.resolved_work_dir / "parse" / uuid.uuid4().hex
         job_dir.mkdir(parents=True, exist_ok=False)
         try:
@@ -277,7 +297,11 @@ class ExtractionService:
             )
             if self._isolation == "inline":
                 return run_parser(job)
-            return run_in_worker(job, timeout_seconds=self._settings.extraction_timeout_seconds)
+            return run_in_worker(
+                job,
+                timeout_seconds=self._settings.extraction_timeout_seconds,
+                cancel_check=cancel_check,
+            )
         finally:
             shutil.rmtree(job_dir, ignore_errors=True)
 

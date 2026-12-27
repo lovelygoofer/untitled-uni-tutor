@@ -17,6 +17,7 @@ import hashlib
 import json
 import logging
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -31,7 +32,8 @@ from app.models.course import Assignment, Course, ImportRun, Resource, SyllabusI
 from app.models.submission import Submission
 from app.services.files.store import FileStore
 from app.services.files.types import FileOwnerRef
-from app.services.net.safe_http import FetchError, SafeFetcher, UrlPolicy
+from app.services.imports.estimate import DownloadEstimate
+from app.services.net.safe_http import FetchError, SafeFetcher, UrlPolicy, cancellation_scope
 from app.services.providers.base import ImportCancelled, ParsedCourse, ProgressSink
 from app.services.providers.ocw.classify import DEFAULT_SELECTED
 from app.services.providers.ocw.discovery import CourseNotFound, OcwDiscovery, slug_from_url
@@ -39,7 +41,7 @@ from app.services.providers.ocw.web import OcwWebImporter
 
 logger = logging.getLogger(__name__)
 
-ACTIVE_STATUSES = {"pending", "acquiring", "parsing", "downloading"}
+ACTIVE_STATUSES = {"queued", "pending", "acquiring", "parsing", "downloading"}
 RESUMABLE_STATUSES = {"failed", "interrupted", "cancelled", "completed_with_errors"}
 DOWNLOADABLE_RIGHTS = {"open_license", "provider_permitted"}
 # Download outcomes that stay visible, with a retry path, until resolved.
@@ -184,9 +186,148 @@ class ImportService:
         self.discovery = OcwDiscovery(fetcher, settings.resolved_cache_dir)
         self.web = OcwWebImporter(self.discovery)
         self.extract = extract
-        self._cancel: set[str] = set()
-        self._lock = threading.Lock()
+        self._cancel: dict[str, threading.Event] = {}
+        self._lock = threading.RLock()
         self.submit: Callable[[str, str], None] = lambda phase, run_id: None
+
+    def _queued(self, session: Session) -> list[ImportRun]:
+        return sorted(
+            session.scalars(select(ImportRun).where(ImportRun.status == "queued")),
+            key=lambda run: (run.progress.get("queue_order", 0), run.started_at, run.id),
+        )
+
+    def _enqueue(self, session: Session, run: ImportRun, phase: str) -> None:
+        order = max((r.progress.get("queue_order", 0) for r in self._queued(session)), default=0)
+        sizes: list[int | None] = []
+        if phase == "download":
+            session.flush()
+            sizes = list(
+                session.scalars(
+                    select(Resource.expected_size_bytes).where(
+                        Resource.course_id == run.course_id,
+                        Resource.download_status == "selected",
+                        Resource.removed_upstream.is_(False),
+                    )
+                )
+            )
+        run.status = "queued"
+        run.progress = {
+            "phase": "queued",
+            "queue_phase": phase,
+            "queue_order": order + 1,
+            "full_scan": run.progress.get("full_scan", False),
+            "title": run.progress.get("title"),
+            "done": 0,
+            "total": len(sizes),
+            "known_bytes": sum(size or 0 for size in sizes),
+            "unknown_sizes": sum(size is None for size in sizes),
+        }
+
+    def claim_next(self, run_id: str | None = None) -> tuple[str, str] | None:
+        """Atomically claim the head of the persistent queue, never a stale task."""
+        with self._lock:
+            if self._cancel:
+                return None  # one active phase, including cancellation cleanup
+            with self.session_factory() as session, session.begin():
+                queued = self._queued(session)
+                if not queued or (run_id is not None and queued[0].id != run_id):
+                    return None
+                run = queued[0]
+                phase = run.progress["queue_phase"]
+                claimed_id = run.id
+                run.status = "acquiring" if phase == "metadata" else "downloading"
+                run.progress = {
+                    **run.progress,
+                    "phase": "metadata" if phase == "metadata" else "downloading",
+                }
+            self._cancel[claimed_id] = threading.Event()
+            return phase, claimed_id
+
+    def release(self, run_id: str) -> None:
+        with self._lock:
+            self._cancel.pop(run_id, None)
+
+    def move(self, run_id: str, direction: str) -> ImportRun:
+        with self._lock, self.session_factory() as session, session.begin():
+            queued = self._queued(session)
+            index = next((i for i, r in enumerate(queued) if r.id == run_id), None)
+            if index is None:
+                raise ImportError_(
+                    "This import is no longer queued.", code="invalid_state", status_code=409
+                )
+            target = index + (-1 if direction == "up" else 1)
+            if 0 <= target < len(queued):
+                queued[index], queued[target] = queued[target], queued[index]
+                for order, run in enumerate(queued, 1):
+                    run.progress = {**run.progress, "queue_order": order}
+        return self.get_run(run_id)
+
+    def _is_cancelled(self, run_id: str) -> bool:
+        event = self._cancel.get(run_id)
+        return event is not None and event.is_set()
+
+    def _check(self, run_id: str) -> None:
+        if self._is_cancelled(run_id):
+            raise ImportCancelled()
+
+    def _present(self, run: ImportRun) -> ImportRun:
+        # Only mutate detached ORM objects (never persist the presentation state).
+        if run.status in ACTIVE_STATUSES | {"awaiting_selection"} and self._is_cancelled(run.id):
+            run.status = "cancelling"
+        progress = dict(run.progress)
+        stamp = progress.get("eta_updated_at")
+        if run.status != "downloading" or stamp is None or not 0 <= time.time() - stamp <= 10:
+            progress["eta_seconds"] = None
+        run.progress = progress
+        return run
+
+    def list_runs(self, limit: int) -> list[ImportRun]:
+        with self.session_factory() as session:
+            active = list(
+                session.scalars(
+                    select(ImportRun).where(
+                        ImportRun.status.in_(ACTIVE_STATUSES | {"awaiting_selection"})
+                    )
+                )
+            )
+            recent = list(
+                session.scalars(
+                    select(ImportRun)
+                    .where(ImportRun.status.not_in(ACTIVE_STATUSES | {"awaiting_selection"}))
+                    .order_by(ImportRun.started_at.desc())
+                    .limit(limit)
+                )
+            )
+        active.sort(
+            key=lambda run: (
+                1 if run.status == "queued" else 2 if run.status == "awaiting_selection" else 0,
+                run.progress.get("queue_order", 0) if run.status == "queued" else 0,
+                run.started_at,
+                run.id,
+            )
+        )
+        results = [self._present(run) for run in active + recent]
+        sample = next(
+            (
+                r.progress
+                for r in recent
+                if r.status == "completed"
+                and r.progress.get("sample_bytes", 0) > 0
+                and r.progress.get("sample_seconds", 0) >= 1
+                and r.finished_at
+                and (utc_now() - r.finished_at).total_seconds() < 86400
+            ),
+            None,
+        )
+        for run in results:
+            if run.status == "queued" and run.progress.get("queue_phase") == "download" and sample:
+                known = run.progress.get("known_bytes", 0)
+                unknown = run.progress.get("unknown_sizes", 0)
+                estimate = known * sample["sample_seconds"] / sample["sample_bytes"]
+                estimate += unknown * sample["sample_seconds"] / sample["sample_count"]
+                if estimate > 0:
+                    run.progress = {**run.progress, "eta_seconds": max(1, round(estimate))}
+        return results
 
     # ------------------------------------------------------------------ search
 
@@ -229,7 +370,7 @@ class ImportService:
                 code="edition_mismatch",
                 status_code=409,
             )
-        with self.session_factory() as session, session.begin():
+        with self._lock, self.session_factory() as session, session.begin():
             active = session.scalars(
                 select(ImportRun).where(
                     ImportRun.provider == "ocw",
@@ -252,9 +393,10 @@ class ImportService:
                 mode=mode,
                 kind="refresh" if course else "initial",
                 status="pending",
-                progress={"phase": "queued", "done": 0, "total": 0, "full_scan": full_scan},
+                progress={"full_scan": full_scan, "title": candidate.title},
                 report={},
             )
+            self._enqueue(session, run, "metadata")
             session.add(run)
         self.submit("metadata", run.id)
         return run
@@ -272,12 +414,16 @@ class ImportService:
             slug = slug_from_url(run.source_ref) or ""
         sink = ProgressSink(
             report=lambda phase, done, total: self._progress(run_id, phase, done, total),
-            cancelled=lambda: run_id in self._cancel,
+            cancelled=lambda: self._is_cancelled(run_id),
         )
         try:
-            parsed = self.web.acquire(slug, sink, full_scan=full_scan)
-            self._set_status(run_id, "parsing")
-            self._apply_metadata(run_id, parsed)
+            with cancellation_scope(self._cancel[run_id]):
+                parsed = self.web.acquire(slug, sink, full_scan=full_scan)
+                self._check(run_id)
+                self._set_status(run_id, "parsing")
+                self._apply_metadata(run_id, parsed)
+            if self._is_cancelled(run_id):
+                self._finish(run_id, "cancelled", None)
         except ImportCancelled:
             self._finish(run_id, "cancelled", None)
         except (FetchError, CourseNotFound) as exc:
@@ -330,6 +476,7 @@ class ImportService:
             }
             items_by_uid: dict[str, SyllabusItem] = {}
             for page in parsed.pages:
+                self._check(run_id)
                 item = existing_items.get(page.uid)
                 if item is None:
                     item = SyllabusItem(course_id=course.id, provider_uid=page.uid)
@@ -351,10 +498,12 @@ class ImportService:
                 item.source_hash = _hash([page.title, page.description, page.body_text])
                 items_by_uid[page.uid] = item
             for uid, item in existing_items.items():
+                self._check(run_id)
                 if uid not in items_by_uid:
                     item.removed_upstream = True
             session.flush()
             for page in parsed.pages:
+                self._check(run_id)
                 parent = items_by_uid.get(page.parent_uid or "")
                 items_by_uid[page.uid].parent_id = parent.id if parent else None
 
@@ -370,6 +519,7 @@ class ImportService:
             res_by_uid: dict[str, Resource] = {}
             counts: dict[str, int] = {"download": 0, "link": 0, "downloaded": 0}
             for pr in parsed.resources:
+                self._check(run_id)
                 res = existing_res.get(pr.uid)
                 if res is None:
                     res = Resource(course_id=course.id, provider_uid=pr.uid)
@@ -421,6 +571,7 @@ class ImportService:
                 res.syllabus_item_id = parent.id if parent else None
                 res_by_uid[pr.uid] = res
             for uid, res in existing_res.items():
+                self._check(run_id)
                 if uid not in res_by_uid:
                     # Kept with its saved copy (#60), but no longer waiting to download.
                     res.removed_upstream = True
@@ -429,6 +580,7 @@ class ImportService:
             session.flush()
 
             for res in res_by_uid.values():
+                self._check(run_id)
                 proposal = proposed_action(
                     res, course_hides=parsed.hide_download, max_bytes=max_bytes
                 )
@@ -455,6 +607,7 @@ class ImportService:
                 )
             }
             for pa in parsed.assignments:
+                self._check(run_id)
                 problem = res_by_uid.get(pa.problem_uid)
                 if problem is None:
                     continue
@@ -484,6 +637,7 @@ class ImportService:
             # Suggestions the source no longer supports go away unless the user used them.
             current = {pa.provider_key for pa in parsed.assignments}
             for key, asg in existing_asg.items():
+                self._check(run_id)
                 if key in current or key.startswith("user:"):
                     continue
                 touched = asg.completion_status != "not_started" or session.scalar(
@@ -493,12 +647,13 @@ class ImportService:
                     asg.needs_review = True
                     continue
                 for res in res_by_uid.values():
+                    self._check(run_id)
                     if res.assignment_id == asg.id:
                         res.assignment_id = None
                 session.delete(asg)
 
             run.status = "awaiting_selection"
-            run.progress = {**run.progress, "phase": "awaiting_selection"}
+            run.progress = {**run.progress, "phase": "awaiting_selection", "title": parsed.title}
             session.flush()
             all_res = list(session.scalars(select(Resource).where(Resource.course_id == course.id)))
             run.report = {
@@ -513,12 +668,29 @@ class ImportService:
                 },
                 "unresolved": unresolved_rows(all_res, set()),
             }
+            self._check(run_id)
+
+    def _check_duplicate(self, session: Session, run: ImportRun) -> None:
+        other = session.scalars(
+            select(ImportRun).where(
+                ImportRun.id != run.id,
+                ImportRun.provider == run.provider,
+                ImportRun.provider_course_uid == run.provider_course_uid,
+                ImportRun.status.in_(ACTIVE_STATUSES | {"awaiting_selection"}),
+            )
+        ).first()
+        if other is not None:
+            raise ImportError_(
+                "Another import for this course already exists.",
+                code="import_running",
+                status_code=409,
+            )
 
     # ------------------------------------------------------------------ selection
 
     def select(self, run_id: str, resource_ids: list[str]) -> ImportRun:
         max_bytes = self.settings.course_resource_max_bytes
-        with self.session_factory() as session, session.begin():
+        with self._lock, self.session_factory() as session, session.begin():
             run = session.get(ImportRun, run_id)
             if run is None:
                 raise ImportError_("Import not found.", code="not_found", status_code=404)
@@ -527,6 +699,11 @@ class ImportService:
                     f"The import is {run.status}; it cannot take a selection now.",
                     code="invalid_state",
                     status_code=409,
+                )
+            self._check_duplicate(session, run)
+            if self._is_cancelled(run.id):
+                raise ImportError_(
+                    "Cancellation is still finishing.", code="invalid_state", status_code=409
                 )
             course = session.get(Course, run.course_id)
             assert course is not None
@@ -555,9 +732,9 @@ class ImportService:
                     code="not_downloadable",
                     status_code=422,
                 )
-            run.status = "downloading"
+            self._enqueue(session, run, "download")
             run.finished_at = None
-            run.progress = {**run.progress, "phase": "downloading", "done": 0}
+            run.error = None
             run.report = {**(run.report or {}), "selection_confirmed": True}
         self.submit("download", run_id)
         return self.get_run(run_id)
@@ -571,49 +748,134 @@ class ImportService:
                 return
             course_id = run.course_id
             selected = [
-                (r.id, r.source_file_url, r.title, r.expected_mime_type)
+                (r.id, r.source_file_url, r.title, r.expected_mime_type, r.expected_size_bytes)
                 for r in session.scalars(
                     select(Resource)
-                    .where(Resource.course_id == course_id, Resource.download_status == "selected")
+                    .where(
+                        Resource.course_id == course_id,
+                        Resource.download_status == "selected",
+                        Resource.removed_upstream.is_(False),
+                    )
                     .order_by(Resource.category, Resource.title)
                 )
             ]
         items: list[dict[str, Any]] = []
         total_bytes = 0
-        cancelled = False
-        for index, (res_id, url, title, mime) in enumerate(selected):
-            if run_id in self._cancel:
-                cancelled = True
-                break
-            self._progress(run_id, "downloading", index, len(selected))
-            item: dict[str, Any] = {"resource_id": res_id, "title": title, "url": url}
-            if total_bytes >= self.settings.import_max_bytes_per_import:
-                item.update(status="skipped", reason="The per-import size limit was reached.")
-                self._mark(res_id, "skipped", item["reason"])
-                items.append(item)
-                continue
-            try:
-                file_id, size = self._download_one(res_id, url or "", title, mime)
-                total_bytes += size
-                item.update(status="downloaded", file_id=file_id, size_bytes=size)
-                item["extraction"] = self._extract(file_id)
-            except FetchError as exc:
-                status = "unavailable" if exc.unavailable else "failed"
-                item.update(status=status, reason=exc.message, code=exc.code)
-                self._mark(res_id, status, exc.message)
-            except Exception as exc:  # noqa: BLE001 - one bad file must not stop the run
-                logger.exception("Download of resource %s failed", res_id)
-                item.update(status="failed", reason=f"Unexpected error: {type(exc).__name__}")
-                self._mark(res_id, "failed", item["reason"])
-            items.append(item)
-        self._progress(run_id, "downloading", len(selected), len(selected))
-        self._complete(run_id, items, cancelled)
+        estimate = DownloadEstimate([r[4] for r in selected], time.monotonic())
+        last_write = 0.0
 
-    def _download_one(self, res_id: str, url: str, title: str, mime: str | None) -> tuple[str, int]:
+        def publish(phase: str, *, force: bool = False) -> None:
+            nonlocal last_write
+            now = time.monotonic()
+            if not force and now - last_write < 1:
+                return
+            last_write = now
+            with self.session_factory() as session, session.begin():
+                run = session.get(ImportRun, run_id)
+                if run is not None:
+                    run.progress = {
+                        **run.progress,
+                        "phase": phase,
+                        "done": len(items),
+                        "total": len(selected),
+                        "bytes_received": estimate.received,
+                        "downloaded": sum(i["status"] == "downloaded" for i in items),
+                        "eta_seconds": estimate.remaining(now) if phase == "downloading" else None,
+                        "eta_updated_at": time.time(),
+                        "sample_bytes": total_bytes,
+                        "sample_seconds": estimate.successful_seconds,
+                        "sample_count": estimate.successful,
+                    }
+
+        def received(size: int) -> None:
+            estimate.received += size
+            estimate.current += size
+            publish("downloading")
+
+        try:
+            with cancellation_scope(self._cancel[run_id]):
+                publish("downloading", force=True)
+                for index, (res_id, url, title, mime, _) in enumerate(selected):
+                    self._check(run_id)
+                    estimate.done = index
+                    estimate.current = 0
+                    started = time.monotonic()
+                    item: dict[str, Any] = {"resource_id": res_id, "title": title, "url": url}
+                    if total_bytes >= self.settings.import_max_bytes_per_import:
+                        item.update(
+                            status="skipped", reason="The per-import size limit was reached."
+                        )
+                        self._mark(res_id, "skipped", item["reason"])
+                    else:
+                        try:
+                            file_id, size = self._download_one(
+                                res_id,
+                                url or "",
+                                title,
+                                mime,
+                                received,
+                                lambda size, index=index: estimate.sizes.__setitem__(index, size),
+                            )
+                            total_bytes += size
+                            estimate.successful += 1
+                            estimate.successful_seconds += time.monotonic() - started
+                            item.update(status="downloaded", file_id=file_id, size_bytes=size)
+                        except ImportCancelled:
+                            raise
+                        except FetchError as exc:
+                            self._check(run_id)
+                            status = "unavailable" if exc.unavailable else "failed"
+                            item.update(status=status, reason=exc.message, code=exc.code)
+                            self._mark(res_id, status, exc.message)
+                        except Exception as exc:  # noqa: BLE001
+                            self._check(run_id)
+                            logger.exception("Download of resource %s failed", res_id)
+                            item.update(
+                                status="failed", reason=f"Unexpected error: {type(exc).__name__}"
+                            )
+                            self._mark(res_id, "failed", item["reason"])
+                    items.append(item)
+                    estimate.done = index + 1
+                    estimate.current = 0
+                    if item["status"] == "downloaded":
+                        self._check(run_id)
+                        publish("processing", force=True)
+                        processing_started = time.monotonic()
+                        item["extraction"] = self._extract(file_id)
+                        estimate.processing_seconds += time.monotonic() - processing_started
+                    self._check(run_id)
+                    publish("downloading", force=True)
+        except ImportCancelled:
+            pass
+        self._complete(run_id, items, self._is_cancelled(run_id))
+
+    def _download_one(
+        self,
+        res_id: str,
+        url: str,
+        title: str,
+        mime: str | None,
+        received: Callable[[int], None],
+        set_size: Callable[[int], None],
+    ) -> tuple[str, int]:
         self._mark(res_id, "downloading", None)
         max_bytes = self.settings.course_resource_max_bytes
-        with self.fetcher.stream(url, max_bytes=max_bytes, policy=UrlPolicy()) as (_r, chunks):
-            ingested = self.file_store.ingest(chunks, max_bytes=max_bytes)
+        with self.fetcher.stream(url, max_bytes=max_bytes, policy=UrlPolicy()) as (
+            response,
+            chunks,
+        ):
+            declared = response.headers.get("content-length", "")
+            if declared.isdigit() and int(declared) > 0:
+                set_size(int(declared))
+
+            def tracked():
+                for chunk in chunks:
+                    received(len(chunk))
+                    yield chunk
+
+            ingested = self.file_store.ingest(tracked(), max_bytes=max_bytes)
+        # Once ingest has finalized a valid blob, commit its reference even if cancellation
+        # arrives here. This avoids orphaning a valid file or replacing it with partial data.
         info = ingested.file
         owner = FileOwnerRef("resource", res_id)
         filename = url.rstrip("/").rsplit("/", 1)[-1][:255] or title[:255]
@@ -639,6 +901,8 @@ class ImportService:
             return None
         try:
             summary = self.extract(file_id)
+        except ImportCancelled:
+            raise
         except Exception as exc:  # noqa: BLE001 - extraction problems never fail the import
             logger.warning("Extraction of %s failed: %s", file_id, exc)
             return {"status": "failed"}
@@ -659,7 +923,8 @@ class ImportService:
         attempted; ``report["unresolved"]`` lists failed and unavailable rows, from
         this run or an earlier one, which Retry tries again.
         """
-        with self.session_factory() as session, session.begin():
+        with self._lock, self.session_factory() as session, session.begin():
+            cancelled = cancelled or self._is_cancelled(run_id)
             run = session.get(ImportRun, run_id)
             assert run is not None
             resources = list(
@@ -747,26 +1012,35 @@ class ImportService:
                 report.pop("status_reason", None)
             run.report = report
             run.finished_at = utc_now()
-            run.progress = {**run.progress, "phase": run.status}
-        self._cancel.discard(run_id)
+            run.progress = {
+                **run.progress,
+                "phase": run.status,
+                "eta_seconds": None,
+                "done": len(items),
+                "downloaded": saved_now,
+            }
 
     # ------------------------------------------------------------------ control
 
     def cancel(self, run_id: str) -> ImportRun:
-        with self.session_factory() as session, session.begin():
+        with self._lock, self.session_factory() as session, session.begin():
             run = session.get(ImportRun, run_id)
             if run is None:
                 raise ImportError_("Import not found.", code="not_found", status_code=404)
-            if run.status == "awaiting_selection" or run.status == "pending":
+            if run.status in {"awaiting_selection", "pending", "queued"}:
                 run.status = "cancelled"
+                run.error = None
                 run.finished_at = utc_now()
+                run.progress = {**run.progress, "phase": "cancelled"}
             elif run.status in ACTIVE_STATUSES:
-                self._cancel.add(run_id)
+                event = self._cancel.get(run_id)
+                if event is not None:
+                    event.set()
         return self.get_run(run_id)
 
     def retry(self, run_id: str) -> ImportRun:
         """Resume a failed, interrupted or cancelled run, or retry its failed downloads."""
-        with self.session_factory() as session, session.begin():
+        with self._lock, self.session_factory() as session, session.begin():
             run = session.get(ImportRun, run_id)
             if run is None:
                 raise ImportError_("Import not found.", code="not_found", status_code=404)
@@ -776,7 +1050,11 @@ class ImportService:
                     code="invalid_state",
                     status_code=409,
                 )
-            self._cancel.discard(run_id)
+            self._check_duplicate(session, run)
+            if self._is_cancelled(run.id):
+                raise ImportError_(
+                    "Cancellation is still finishing.", code="invalid_state", status_code=409
+                )
             phase = "metadata"
             report = run.report or {}
             confirmed = report.get("selection_confirmed") or "downloads" in report
@@ -808,8 +1086,7 @@ class ImportService:
             if phase != "selection":
                 run.error = None
                 run.finished_at = None
-                run.status = "downloading" if phase == "download" else "pending"
-                run.progress = {**run.progress, "phase": "queued"}
+                self._enqueue(session, run, phase)
         if phase != "selection":
             self.submit(phase, run_id)
         return self.get_run(run_id)
@@ -824,7 +1101,8 @@ class ImportService:
             run = session.get(ImportRun, run_id)
             if run is None:
                 raise ImportError_("Import not found.", code="not_found", status_code=404)
-            return run
+            session.expunge(run)
+            return self._present(run)
 
     # ------------------------------------------------------------------ helpers
 
@@ -833,16 +1111,18 @@ class ImportService:
             run = session.get(ImportRun, run_id)
             if run is not None:
                 run.status = status
+                run.progress = {**run.progress, "phase": status, "done": 0, "total": 0}
 
     def _finish(self, run_id: str, status: str, error: str | None) -> None:
-        with self.session_factory() as session, session.begin():
+        with self._lock, self.session_factory() as session, session.begin():
+            if self._is_cancelled(run_id):
+                status, error = "cancelled", None
             run = session.get(ImportRun, run_id)
             if run is not None:
                 run.status = status
                 run.error = error
                 run.finished_at = utc_now()
                 run.progress = {**run.progress, "phase": status}
-        self._cancel.discard(run_id)
 
     def _progress(self, run_id: str, phase: str, done: int, total: int) -> None:
         # Throttle writes: every 10 items and at the ends of a phase.
@@ -864,7 +1144,11 @@ class ImportService:
 def mark_interrupted(session_factory: sessionmaker[Session]) -> int:
     """At startup: runs that were mid-flight when the app stopped become interrupted."""
     with session_factory() as session, session.begin():
-        runs = list(session.scalars(select(ImportRun).where(ImportRun.status.in_(ACTIVE_STATUSES))))
+        runs = list(
+            session.scalars(
+                select(ImportRun).where(ImportRun.status.in_(ACTIVE_STATUSES - {"queued"}))
+            )
+        )
         for run in runs:
             if run.status == "downloading":
                 # Downloads only start from a selection the user confirmed.
@@ -872,6 +1156,7 @@ def mark_interrupted(session_factory: sessionmaker[Session]) -> int:
             run.status = "interrupted"
             run.error = "The app stopped while this import was running. Retry to resume."
             run.finished_at = utc_now()
+            run.progress = {**run.progress, "phase": "interrupted", "eta_seconds": None}
         for res in session.scalars(
             select(Resource).where(Resource.download_status == "downloading")
         ):

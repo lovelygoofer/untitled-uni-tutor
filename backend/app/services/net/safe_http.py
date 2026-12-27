@@ -30,6 +30,7 @@ import time
 import urllib.robotparser
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from email.utils import parsedate_to_datetime
 from typing import Any
@@ -39,6 +40,36 @@ import httpcore2
 import httpx2
 
 from app.core.config import APP_VERSION
+from app.services.providers.base import ImportCancelled
+
+# A context-local event affects only the import worker, never concurrent searches.
+_cancel_event: ContextVar[threading.Event | None] = ContextVar("fetch_cancel", default=None)
+
+
+@contextmanager
+def cancellation_scope(event: threading.Event) -> Iterator[None]:
+    token = _cancel_event.set(event)
+    try:
+        yield
+    finally:
+        _cancel_event.reset(token)
+
+
+def check_cancellation() -> None:
+    event = _cancel_event.get()
+    if event is not None and event.is_set():
+        raise ImportCancelled()
+
+
+def _pause(seconds: float, sleep: Callable[[float], None]) -> None:
+    check_cancellation()
+    event = _cancel_event.get()
+    if event is not None and sleep is time.sleep:
+        event.wait(seconds)
+    else:
+        sleep(seconds)
+    check_cancellation()
+
 
 USER_AGENT = f"UntitledUniTutor/{APP_VERSION} (personal local course import)"
 MAX_REDIRECTS = 5
@@ -255,7 +286,7 @@ class RateLimiter:
             delay = max(0.0, ready - now)
             self._next[host] = max(now, ready) + self.interval
         if delay:
-            self._sleep(delay)
+            _pause(delay, self._sleep)
 
 
 @dataclass
@@ -339,9 +370,11 @@ class SafeFetcher:
         self, url: str, *, max_bytes: int, policy: UrlPolicy | None = None
     ) -> Iterator[tuple[FetchResult, Iterator[bytes]]]:
         """Open a URL and yield ``(result, chunks)``; the body is capped and timed."""
+        check_cancellation()
         policy = policy or self.config.policy
         response, final_url = self._open_following_redirects(url, policy)
         try:
+            check_cancellation()
             declared = response.headers.get("content-length")
             if declared and declared.isdigit() and int(declared) > max_bytes:
                 raise FetchError(
@@ -364,6 +397,7 @@ class SafeFetcher:
         deadline = self._clock() + self.config.file_total_seconds
         total = 0
         for chunk in _raw_chunks(response):
+            check_cancellation()
             total += len(chunk)
             if total > max_bytes:
                 raise FetchError(
@@ -372,10 +406,12 @@ class SafeFetcher:
             if self._clock() > deadline:
                 raise FetchError("timeout", "The download took longer than allowed.", url=url)
             yield chunk
+        check_cancellation()
 
     def _open_following_redirects(self, url: str, policy: UrlPolicy) -> tuple[httpx2.Response, str]:
         current = policy.check(url)
         for _hop in range(MAX_REDIRECTS + 1):
+            check_cancellation()
             self._check_robots(current)
             response = self._send_with_retries(current)
             if response.status_code in {301, 302, 303, 307, 308}:
@@ -405,7 +441,9 @@ class SafeFetcher:
         host = urlsplit(url).hostname or ""
         attempt = 0
         while True:
+            check_cancellation()
             self._limiter.wait(host)
+            check_cancellation()
             delay: float | None = None
             try:
                 request = self._client.build_request("GET", url)
@@ -431,11 +469,14 @@ class SafeFetcher:
                 if attempt >= len(RETRY_DELAYS):
                     raise FetchError("connection_error", "Could not connect.", url=url) from exc
             else:
+                if (event := _cancel_event.get()) is not None and event.is_set():
+                    response.close()
+                    raise ImportCancelled()
                 if response.status_code not in RETRYABLE_STATUS or attempt >= len(RETRY_DELAYS):
                     return response
                 delay = _retry_after(response.headers.get("retry-after"))
                 response.close()
-            self._sleep(delay if delay is not None else RETRY_DELAYS[attempt])
+            _pause(delay if delay is not None else RETRY_DELAYS[attempt], self._sleep)
             attempt += 1
 
     def _check_robots(self, url: str) -> None:
@@ -492,6 +533,7 @@ class SafeFetcher:
             else:
                 body = b""
                 for chunk in _raw_chunks(response):
+                    check_cancellation()
                     body += chunk
                     if len(body) > 512 * 1024:
                         break
@@ -509,7 +551,7 @@ def _raw_chunks(response: httpx2.Response) -> Iterator[bytes]:
         for start in range(0, len(content), CHUNK_SIZE):
             yield content[start : start + CHUNK_SIZE]
         return
-    yield from response.iter_raw(CHUNK_SIZE)
+    yield from response.iter_raw()
 
 
 def _retry_after(value: str | None) -> float | None:

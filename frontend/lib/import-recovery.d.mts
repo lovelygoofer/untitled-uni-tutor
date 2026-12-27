@@ -25,3 +25,8 @@ export function createPollConnection(): {
   recover(): null;
   message(): string | null;
 };
+
+export function etaLabel(seconds: number | null | undefined, queued?: boolean): string;
+export function queueGroups<T extends { status: string; progress: { queue_order?: number } }>(
+  runs: T[],
+): { queued: T[]; active: T[]; history: T[] };

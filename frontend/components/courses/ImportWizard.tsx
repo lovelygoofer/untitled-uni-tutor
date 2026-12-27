@@ -18,6 +18,7 @@ import { StatusIndicator, type StatusTone } from "@/components/ui/StatusIndicato
 import { errorMessage } from "@/lib/api/client";
 import {
   createActionLock,
+  etaLabel,
   createPollConnection,
   createRequestTracker,
   isNotFound,
@@ -46,6 +47,8 @@ const POLL_MS = 1500;
 
 const RUN_LABEL: Record<string, [StatusTone, string]> = {
   pending: ["neutral", "Queued"],
+  queued: ["neutral", "Queued"],
+  cancelling: ["warning", "Cancelling"],
   acquiring: ["warning", "Reading course"],
   parsing: ["warning", "Saving course"],
   awaiting_selection: ["ok", "Ready for your selection"],
@@ -57,12 +60,14 @@ const RUN_LABEL: Record<string, [StatusTone, string]> = {
   interrupted: ["error", "Interrupted"],
 };
 
-const PHASE_LABEL: Record<string, string> = {
+export const PHASE_LABEL: Record<string, string> = {
   queued: "Waiting to start",
   metadata: "Reading course information",
+  parsing: "Saving course metadata",
   pages: "Reading syllabus pages",
   resources: "Reading resource details",
   downloading: "Downloading files",
+  processing: "Processing saved resource",
 };
 
 export function RunStatusPill({ status }: { status: string }) {
@@ -87,7 +92,12 @@ const STEPS = ["Find course", "Confirm edition", "Read course", "Choose files", 
 function currentStep(run: ImportRun | null, edition: EditionCandidate | null): number {
   if (!run) return edition ? 1 : 0;
   if (run.status === "awaiting_selection") return 3;
-  if (run.report.downloads || run.status === "downloading") return 4;
+  if (
+    run.report.downloads ||
+    run.status === "downloading" ||
+    run.progress.queue_phase === "download"
+  )
+    return 4;
   return run.progress.phase === "downloading" ? 4 : 2;
 }
 
@@ -415,7 +425,7 @@ function ProgressPanel({
       {active ? (
         <>
           <p className="font-serif text-lg text-ink">
-            {PHASE_LABEL[phase] ?? phase}
+            {run.status === "cancelling" ? "Stopping safely" : (PHASE_LABEL[phase] ?? phase)}
             {total > 0 ? ` (${done} of ${total})` : "…"}
           </p>
           <div
@@ -428,6 +438,12 @@ function ProgressPanel({
           >
             <div className="h-full bg-brand transition-all" style={{ width: `${percent ?? 5}%` }} />
           </div>
+          {run.status === "downloading" ? (
+            <p className="mt-2 text-sm text-body">
+              {run.progress.downloaded ?? 0} of {total} files saved ·{" "}
+              {etaLabel(run.progress.eta_seconds)}
+            </p>
+          ) : null}
           <p className="mt-3 text-xs text-muted">
             OpenCourseWare is read at one request per second. You can leave this page; the import
             keeps running while the app is open.
@@ -444,7 +460,7 @@ function ProgressPanel({
       ) : null}
       <ErrorNote message={error} />
       <div className="mt-4 flex flex-wrap gap-2">
-        {active ? (
+        {active && run.status !== "cancelling" ? (
           <Button disabled={busy} onClick={() => void act(cancelImport)}>
             Cancel
           </Button>
@@ -940,6 +956,23 @@ export function ImportWizard() {
   if (run) {
     return (
       <div className="max-w-4xl space-y-6">
+        <div className="flex flex-wrap gap-4 text-sm">
+          <Link className="link" href="/courses#downloads">
+            Manage download queue
+          </Link>
+          <Link
+            className="link"
+            href="/courses/import"
+            onClick={() => {
+              restoreTracker.current.invalidate();
+              pollTracker.current.invalidate();
+              setRun(null);
+              setEdition(null);
+            }}
+          >
+            Import another course
+          </Link>
+        </div>
         <Steps current={currentStep(run, null)} />
         <ErrorNote message={pollError} />
         <ErrorNote message={actionError} />
@@ -949,7 +982,12 @@ export function ImportWizard() {
           </Button>
         ) : null}
         {run.status === "awaiting_selection" ? (
-          <InventoryStep run={run} actionBusy={actionBusy} onSelection={selection} />
+          <>
+            <InventoryStep run={run} actionBusy={actionBusy} onSelection={selection} />
+            <Button disabled={actionBusy} onClick={() => void action(cancelImport, run.id)}>
+              Cancel import
+            </Button>
+          </>
         ) : ["completed", "completed_with_errors"].includes(run.status) && run.report.downloads ? (
           <>
             <ReportPanel run={run} />

@@ -222,3 +222,39 @@ def test_search_explains_that_proxies_are_not_supported(api, monkeypatch):
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "proxy_not_supported"
     assert "proxy" in response.json()["error"]["message"].lower()
+
+
+def test_queue_api_reorder_and_cancel(api):
+    from tests.fake_ocw import OLD_SLUG, OLD_UID, OTHER_SLUG, OTHER_UID
+
+    service = api.app.dependency_overrides[get_import_service]()
+    service.submit = lambda *_: None
+    first = api.post(
+        "/api/imports", json={"source_url": COURSE_URL, "provider_course_uid": COURSE_UID}
+    ).json()
+
+    # Search results can include other confirmed editions; explicitly queue two.
+    def enqueue(slug, uid):
+        response = api.post(
+            "/api/imports",
+            json={
+                "source_url": f"{BASE}/courses/{slug}/",
+                "provider_course_uid": uid,
+            },
+        )
+        assert response.status_code == 202
+        return response.json()
+
+    second = enqueue(OLD_SLUG, OLD_UID)
+    third = enqueue(OTHER_SLUG, OTHER_UID)
+    # All active entries must be returned, even with terminal history limit=1.
+    assert len(api.get("/api/imports?limit=1").json()["imports"]) == 3
+    assert api.post(f"/api/imports/{third['id']}/move?direction=up").status_code == 200
+    assert [r["id"] for r in api.get("/api/imports").json()["imports"]] == [
+        first["id"],
+        third["id"],
+        second["id"],
+    ]
+    assert api.post(f"/api/imports/{second['id']}/cancel").json()["status"] == "cancelled"
+    assert api.post(f"/api/imports/{second['id']}/move?direction=up").status_code == 409
+    assert api.post(f"/api/imports/{third['id']}/move?direction=sideways").status_code == 422

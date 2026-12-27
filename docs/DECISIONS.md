@@ -191,3 +191,10 @@ Specific default models remain open; they live in configuration, not code.
 - Specific default AI models (configured, not coded; D-016).
 - Detailed CSV schemas and JSON backup format (D-008); local backup/restore is prioritized (D-020, C5).
 - Runtime for code execution, after the feasibility spike (D-018, X2).
+
+## Course download management (v1.2.1)
+**Accepted for implementation by the repository owner.** Preserve one active import phase
+at a time. Users may confirm multiple individual editions; metadata discovery and explicitly
+confirmed download selections enter the same FIFO queue, and a phase waiting for resource
+selection does not occupy the worker. The queue is persisted in existing import run records,
+not a separate download system. Users may move or remove waiting phases. No version bump.

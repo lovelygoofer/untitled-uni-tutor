@@ -454,8 +454,8 @@ function ProgressPanel({
       {run.status === "cancelled" && run.report.downloads?.remaining ? (
         <p className="mt-3 text-sm text-body">
           {run.report.downloads.remaining} selected download
-          {run.report.downloads.remaining === 1 ? " was" : "s were"} not started. Retry / resume
-          continues with them.
+          {run.report.downloads.remaining === 1 ? " remains" : "s remain"} unfinished. Retry /
+          resume continues with them.
         </p>
       ) : null}
       <ErrorNote message={error} />

@@ -231,7 +231,7 @@ def delete_course(
     active = db.scalars(
         select(ImportRun).where(
             ImportRun.course_id == course_id,
-            ImportRun.status.in_(["pending", "acquiring", "parsing", "downloading"]),
+            ImportRun.status.in_(["queued", "pending", "acquiring", "parsing", "downloading"]),
         )
     ).first()
     if active is not None:

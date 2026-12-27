@@ -499,10 +499,10 @@ def test_cancelled_downloads_resume_on_retry(fake, factory, tmp_path, sleeps):
     fake.overrides[first_url] = cancel_while_downloading
     run = service.select(run.id, wanted)
     assert run.status == "cancelled"
-    assert run.report["downloads"]["downloaded"] == 1
-    assert run.report["downloads"]["remaining"] == 1
+    assert run.report["downloads"]["downloaded"] == 0
+    assert run.report["downloads"]["remaining"] == 2
     states = {r.download_status for r in resources_by_name(factory).values() if r.id in wanted}
-    assert states == {"downloaded", "selected"}
+    assert states == {"selected"}
 
     run = service.retry(run.id)
     assert run.status == "completed"

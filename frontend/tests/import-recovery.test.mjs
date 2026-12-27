@@ -114,3 +114,30 @@ test("search results say how they matched", () => {
   assert.equal(matchLabel(edition("url", "18.01"), "https://x"), "From the address you entered");
   assert.equal(matchLabel(edition(undefined, "18.01"), "18.01"), null);
 });
+
+test("queue groups preserve backend order without mutating the snapshot", async () => {
+  const { queueGroups, etaLabel } = await import("../lib/import-recovery.mjs");
+  const runs = [
+    { id: "late", status: "queued", progress: { queue_order: 2 } },
+    { id: "working", status: "cancelling", progress: {} },
+    { id: "early", status: "queued", progress: { queue_order: 1 } },
+    { id: "done", status: "cancelled", progress: {} },
+  ];
+  const groups = queueGroups(runs);
+  assert.deepEqual(
+    groups.queued.map((r) => r.id),
+    ["early", "late"],
+  );
+  assert.deepEqual(
+    groups.active.map((r) => r.id),
+    ["working"],
+  );
+  assert.deepEqual(
+    groups.history.map((r) => r.id),
+    ["done"],
+  );
+  assert.equal(runs[0].id, "late");
+  assert.equal(etaLabel(null), "Calculating estimate…");
+  assert.equal(etaLabel(41), "About 40 seconds of download work remaining");
+  assert.equal(etaLabel(480, true), "About 8 minutes to download");
+});

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import queue
 import threading
 from functools import lru_cache
 
@@ -18,14 +17,14 @@ class ImportWorker:
 
     def __init__(self, service: ImportService) -> None:
         self.service = service
-        self._queue: queue.Queue[tuple[str, str]] = queue.Queue()
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
         service.submit = self.submit
+        self._ensure_started()
 
     def submit(self, phase: str, run_id: str) -> None:
+        # The committed database queue is authoritative; this is only a wake-up.
         self._ensure_started()
-        self._queue.put((phase, run_id))
 
     def _ensure_started(self) -> None:
         with self._lock:
@@ -37,16 +36,26 @@ class ImportWorker:
 
     def _loop(self) -> None:
         while True:
-            phase, run_id = self._queue.get()
+            with self._lock:
+                try:
+                    task = self.service.claim_next()
+                except Exception:  # noqa: BLE001
+                    logger.exception("Could not read the import queue.")
+                    self._thread = None
+                    return
+                if task is None:
+                    self._thread = None
+                    return
             try:
-                run_phase(self.service, phase, run_id)
-            except Exception:  # noqa: BLE001 - keep the worker alive
-                logger.exception("Import phase %s for %s crashed", phase, run_id)
-            finally:
-                self._queue.task_done()
+                run_phase(self.service, *task)
+            except Exception:  # noqa: BLE001 - e.g. failure recording the failure
+                logger.exception("Unable to finish import phase %s", task[1])
 
     def join(self) -> None:
-        self._queue.join()
+        with self._lock:
+            thread = self._thread
+        if thread is not None:
+            thread.join()
 
 
 def mark_interrupted_at_startup(settings: Settings) -> int:
@@ -70,15 +79,27 @@ def mark_interrupted_at_startup(settings: Settings) -> int:
 
 
 def run_phase(service: ImportService, phase: str, run_id: str) -> None:
-    if phase == "metadata":
-        service.run_metadata(run_id)
-    elif phase == "download":
-        service.run_downloads(run_id)
+    try:
+        if phase == "metadata":
+            service.run_metadata(run_id)
+        elif phase == "download":
+            service.run_downloads(run_id)
+    except Exception:  # noqa: BLE001 - keep the worker alive
+        logger.exception("Import phase %s for %s crashed", phase, run_id)
+        service._finish(run_id, "failed", "The import stopped unexpectedly. Retry to resume.")
+    finally:
+        service.release(run_id)
 
 
 def run_inline(service: ImportService) -> None:
     """Run phases synchronously (tests)."""
-    service.submit = lambda phase, run_id: run_phase(service, phase, run_id)
+
+    def submit(phase: str, run_id: str) -> None:
+        task = service.claim_next(run_id)
+        if task is not None:
+            run_phase(service, *task)
+
+    service.submit = submit
 
 
 @lru_cache
@@ -87,7 +108,7 @@ def get_import_service() -> ImportService:
     from app.db.session import get_session_factory
     from app.services.extraction.service import get_extraction_service
     from app.services.files import get_file_store
-    from app.services.net.safe_http import FetcherConfig, SafeFetcher
+    from app.services.net.safe_http import FetcherConfig, SafeFetcher, check_cancellation
 
     settings = get_settings()
     fetcher = SafeFetcher(
@@ -102,7 +123,9 @@ def get_import_service() -> ImportService:
         session_factory=get_session_factory(),
         file_store=get_file_store(),
         fetcher=fetcher,
-        extract=lambda file_id: get_extraction_service().extract(file_id),
+        extract=lambda file_id: get_extraction_service().extract(
+            file_id, cancel_check=check_cancellation
+        ),
     )
     ImportWorker(service)
     return service

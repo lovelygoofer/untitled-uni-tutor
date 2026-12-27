@@ -105,7 +105,7 @@ These are proposed SQLAlchemy models, delivered as Alembic migrations. Columns m
 
 **`import_runs`**✱: one row per import or refresh attempt.
 `id`, `course_id` (nullable until confirmation), `provider`, `source_ref`, `mode` (`package`/`web`), `kind` (`initial`/`refresh`/`retry`), `status`, `progress_json`, `source_etag`, `source_last_modified`, `report_json`, `error`, `started_at`, `finished_at`.
-`status` is one of `pending`, `acquiring`, `parsing`, `awaiting_selection`, `downloading`, `completed`, `completed_with_errors`, `failed`, `cancelled` or `interrupted`.
+`status` is one of `queued`, `pending` (legacy), `acquiring`, `parsing`, `awaiting_selection`, `downloading`, `completed`, `completed_with_errors`, `failed`, `cancelled` or `interrupted`.
 
 **`syllabus_items`**: the hierarchy built from pages, using `uid`/`parent_uid`.
 Columns from `schema.sql`, plus `provider_uid`✱, `ocw_type`✱, `sequence_number` (see ordering below), `sequence_source`✱ (`nav`/`page_links`/`natural_sort`/`user`), `original_due_text`✱ (e.g. "Problem set 1 due"), `original_due_session`✱, `source_hash`✱, `overrides_json`✱, `needs_review`✱, `removed_upstream`✱.
@@ -201,15 +201,15 @@ Each import or refresh has two phases with different, explicit guarantees:
 2. In one short transaction, `resources.file_id`, `download_status`, `sha256` and `retrieved_at` are switched to the new file.
 3. Only then is the reference to the old file removed (the file store deletes the old bytes when nothing else refers to them).
 
-A failed or cancelled download therefore leaves the resource **exactly as it was** (still pointing at the previous good file, or still `selected`/`failed` with the reason). It never shows a half-written or mismatched file. Cancellation stops between files and deletes the temporary data of the file in progress.
+A failed or cancelled download therefore leaves the resource **exactly as it was** (still pointing at the previous good file, or still `selected`/`failed` with the reason). It never shows a half-written or mismatched file. Cancellation stops at network, parsing and resource boundaries, removes partial temporary data, and preserves valid committed files. See [download management](../DOWNLOAD_MANAGEMENT.md).
 
 **What the run report says:** whether Phase A was applied; and per resource, whether it was downloaded, unchanged, skipped or failed, and why. A refresh run that applied Phase A but whose downloads partly failed ends `completed_with_errors`, and the course workspace shows "Updated metadata; N files could not be updated".
 
-**Report accounting (issue #56).** `report.downloads` counts every current resource of the course exactly once: `downloaded` (this run), `already_downloaded`, `skipped` (not selected or stopped by the per-import limit), `remaining` (selected but not started because the run was cancelled), `link_only`, `unavailable` and `failed`, adding up to `total`. Rows removed upstream are counted in `removed_upstream` and are not part of `total`; `unsupported` is a subset of the downloaded files. `report.this_run` counts only what this run attempted. `report.unresolved` lists failed and unavailable resources with `since: this_run | earlier`, and `report.unresolved_earlier` counts the earlier ones. While any remain, the run ends `completed_with_errors` (with `report.status_reason`) so Retry stays available, even when this run attempted nothing. Leaving a failed or unavailable resource unselected keeps its state and reason; it is never turned into `skipped`. At inventory time, `report.inventory.states` gives the stored state of every row, and a saved file is always proposed as `downloaded`, never as a link.
+**Report accounting (issue #56).** `report.downloads` counts every current resource of the course exactly once: `downloaded` (this run), `already_downloaded`, `skipped` (not selected or stopped by the per-import limit), `remaining` (selected but not finished because the run was cancelled), `link_only`, `unavailable` and `failed`, adding up to `total`. Rows removed upstream are counted in `removed_upstream` and are not part of `total`; `unsupported` is a subset of the downloaded files. `report.this_run` counts only what this run attempted. `report.unresolved` lists failed and unavailable resources with `since: this_run | earlier`, and `report.unresolved_earlier` counts the earlier ones. While any remain, the run ends `completed_with_errors` (with `report.status_reason`) so Retry stays available, even when this run attempted nothing. Leaving a failed or unavailable resource unselected keeps its state and reason; it is never turned into `skipped`. At inventory time, `report.inventory.states` gives the stored state of every row, and a saved file is always proposed as `downloaded`, never as a link.
 
 ### 6.6 Refresh and restarts
 - **Refresh** (a new `import_run` with `kind = refresh`): send conditional requests (`If-None-Match`/`If-Modified-Since`) for the zip and course `data.json`. If nothing changed, stop with "No changes". Otherwise re-parse and compare `source_hash` per record. Records can be **added**, **changed** (downloaded files are not re-fetched automatically; the item is flagged "Source changed: update file?"), **missing upstream** (marked `removed_upstream`, never deleted), or **unchanged**. Running a refresh twice in a row produces no new records.
-- **Restarts:** jobs run in a small in-process worker (section 8). On backend startup, any run still in `acquiring`, `parsing` or `downloading` is marked `interrupted`. Its "Resume" action restarts Phase A from the start (it is cheap with a kept package and safe because it is one transaction) or continues Phase B with the files not yet done.
+- **Restarts:** jobs run in a small in-process worker (section 8). On backend startup, any run still in `acquiring`, `parsing` or `downloading` is marked `interrupted`. Persisted `queued` phases keep their ordering and can start normally. Its "Resume" action restarts Phase A from the start (it is cheap with a kept package and safe because it is one transaction) or continues Phase B with the files not yet done.
 
 ## 7. Compliance, safety and politeness
 - **robots.txt:** fetch it at the start of every run (cached for 24 hours) and obey it for our user agent. If it disallows the paths we need, stop the run with that reason. Per RFC 9309, a 4xx robots.txt (other than 401/403, which we treat as disallow-all) means no rules; a 5xx or an unreachable server means disallow-all until it can be read again (a 5xx result is re-checked after 15 minutes).
@@ -248,7 +248,7 @@ Each resource gets a **rights classification**, worked out from its own `license
 - The app stores copies only for the user's own local study. It never republishes or shares them (local-first; see #12 for any future cloud profile).
 
 ## 8. API and UI
-**Background jobs:** a single in-process worker thread with a queue, with job state persisted in `import_runs`. There is no Celery or Redis (keeping the modular monolith simple). The frontend polls the run endpoint every 1–2 seconds while a run is active. This is **decision D3**.
+**Background jobs:** a single in-process worker thread with a reorderable queue and job state persisted in `import_runs`. The API presents `cancelling` until an active operation finishes cleanup. There is no Celery or Redis (keeping the modular monolith simple). The frontend polls the run endpoint every 1–2 seconds while a run is active. This is **decision D3**.
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -260,6 +260,7 @@ Each resource gets a **rights classification**, worked out from its own `license
 | `POST` | `/api/imports/{id}/selection` | `{resource_ids, include_videos}` → starts the download job |
 | `POST` | `/api/imports/{id}/retry` | Retry failed items |
 | `POST` | `/api/imports/{id}/cancel` | Cancel (finished items are kept) |
+| `POST` | `/api/imports/{id}/move?direction=up\|down` | Move a waiting phase by one queue position |
 | `POST` | `/api/courses/{id}/refresh` | Start a refresh run |
 
 **UI flow, under My Courses:**

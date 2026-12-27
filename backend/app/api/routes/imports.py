@@ -1,6 +1,6 @@
 """Course discovery and import endpoints (docs/specs/ocw-importer.md §8)."""
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
@@ -58,8 +58,10 @@ def start_import(body: StartImportRequest, service: Service) -> dict[str, Any]:
 
 
 @router.get("/imports")
-def list_imports(db: Db, limit: Annotated[int, Query(ge=1, le=200)] = 50) -> dict[str, Any]:
-    runs = db.scalars(select(ImportRun).order_by(ImportRun.started_at.desc()).limit(limit))
+def list_imports(
+    service: Service, limit: Annotated[int, Query(ge=1, le=200)] = 50
+) -> dict[str, Any]:
+    runs = service.list_runs(limit)
     return {"imports": [run_json(r) for r in runs]}
 
 
@@ -71,8 +73,11 @@ def _run_or_404(db: Session, run_id: str) -> ImportRun:
 
 
 @router.get("/imports/{run_id}")
-def get_import(run_id: str, db: Db) -> dict[str, Any]:
-    return run_json(_run_or_404(db, run_id))
+def get_import(run_id: str, service: Service) -> dict[str, Any]:
+    try:
+        return run_json(service.get_run(run_id))
+    except ImportError_ as exc:
+        raise _app_error(exc) from exc
 
 
 @router.get("/imports/{run_id}/inventory")
@@ -127,5 +132,13 @@ def retry_import(run_id: str, service: Service) -> dict[str, Any]:
 def cancel_import(run_id: str, service: Service) -> dict[str, Any]:
     try:
         return run_json(service.cancel(run_id))
+    except ImportError_ as exc:
+        raise _app_error(exc) from exc
+
+
+@router.post("/imports/{run_id}/move")
+def move_import(run_id: str, service: Service, direction: Literal["up", "down"]) -> dict[str, Any]:
+    try:
+        return run_json(service.move(run_id, direction))
     except ImportError_ as exc:
         raise _app_error(exc) from exc

@@ -22,7 +22,7 @@ from app.services.files.startup import (
     collect_garbage_at_startup,
     sweep_parse_workspaces_at_startup,
 )
-from app.services.imports.worker import mark_interrupted_at_startup
+from app.services.imports.worker import get_import_service, mark_interrupted_at_startup
 from app.services.net.safe_http import PROXY_MESSAGE, proxy_configured
 from app.services.submissions import recover_submissions_at_startup
 
@@ -46,6 +46,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await run_in_threadpool(sweep_parse_workspaces_at_startup, settings)
         await run_in_threadpool(mark_interrupted_at_startup, settings)
         await run_in_threadpool(recover_submissions_at_startup, settings)
+        if own_engine is None:
+            await run_in_threadpool(get_import_service)  # Restart the persisted waiting queue.
         if proxy_configured():
             logger.warning(PROXY_MESSAGE)
         yield

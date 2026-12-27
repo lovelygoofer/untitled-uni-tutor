@@ -111,6 +111,7 @@ The app's software license does not replace or override the license of any impor
 | [Architecture](docs/ARCHITECTURE.md) | Application structure and technical design |
 | [HTTP API](docs/API.md) | Local API endpoints and security model |
 | [Decisions](docs/DECISIONS.md) | Recorded product and technical decisions |
+| [Version history](docs/VERSION-HISTORY.md) | Consolidated guide to the 1.1.x, 1.2.0 and 1.2.1 feature sets |
 | [Version 1.2.0 release status](docs/V1.2.0-RELEASE-STATUS.md) | Merged UI redesign and signed updater; remaining release steps |\n| [Version 2.0 plan](docs/V2-OPEN-COURSE-LIBRARY-PLAN.md) | Future expansion into a multi-provider open university course library |
 
 ## For contributors
